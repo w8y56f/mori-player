@@ -328,7 +328,7 @@ struct SubtitleButton: View {
 struct SubtitleFeedbackOverlay: View {
     @AppStorage("appLanguage") private var appLanguage = "system"
     @ObservedObject var subtitles: SubtitleController
-    let playbackSymbol: String?
+    let playbackHint: PlayerModel.PlaybackHint?
     var seekText: String? = nil
     var volumePercent: Int? = nil
     var body: some View {
@@ -354,12 +354,11 @@ struct SubtitleFeedbackOverlay: View {
                     .font(.system(size: 22, weight: .medium))
                     .foregroundStyle(.white).padding(20)
                     .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 16))
-            } else if let playbackSymbol {
-                Image(systemName: playbackSymbol)
-                    .font(.system(size: 36, weight: .medium))
-                    .foregroundStyle(.white).frame(width: 84, height: 84)
+            } else if let playbackHint {
+                Text(L(playbackHint.rawValue))
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(.white).padding(20)
                     .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 16))
-                    .accessibilityHidden(true)
             }
         }
         .animation(.easeOut(duration: 0.15), value: subtitles.feedback?.id)

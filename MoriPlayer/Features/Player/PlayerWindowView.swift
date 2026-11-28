@@ -54,7 +54,7 @@ struct PlayerWindowView: View {
             }
             if model.isLoading { ProgressView(L("正在载入…")).padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) }
             if model.canPlay {
-                SubtitleFeedbackOverlay(subtitles: model.subtitles, playbackSymbol: model.playbackHint?.rawValue,
+                SubtitleFeedbackOverlay(subtitles: model.subtitles, playbackHint: model.playbackHint,
                     seekText: model.seekHint, volumePercent: model.volumeHint)
                     .onReceive(model.subtitles.$feedback) { if $0 != nil { model.clearCentralHints() } }
             }
@@ -81,7 +81,9 @@ struct PlayerWindowView: View {
                 control(model.isPlaying ? "pause.fill" : "play.fill", L("播放 / 暂停（空格）"), prominent: true) { model.togglePlayback() }
                 skipButton(forward: true)
                 control("stop.fill", L("停止并回到开头")) { model.stop() }
-            }.disabled(!model.canPlay)
+            }
+            .buttonStyle(PlaybackControlButtonStyle())
+            .disabled(!model.canPlay)
             Toggle(isOn: $model.isPinned) {
                 Image(systemName: model.isPinned ? "pin.fill" : "pin")
                     .font(.system(size: 14, weight: .medium))
@@ -93,7 +95,7 @@ struct PlayerWindowView: View {
             Text("\(PlayerModel.time(scrubbing ? scrubTime : model.elapsed)) / \(PlayerModel.time(model.duration))")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary).fixedSize()
-            SeekBar(value: model.elapsed, duration: model.duration, isEnabled: model.canPlay,
+            SeekBar(value: model.elapsed, duration: model.duration, isEnabled: model.canPlay, isPlaying: model.isPlaying,
                 onPreview: { target in
                     scrubbing = target != nil
                     if let target { scrubTime = target }
@@ -113,6 +115,7 @@ struct PlayerWindowView: View {
                     .help(L("音量") + " \(Int(model.volume * 100))%" + L("（↑ / ↓）"))
             }
             control("arrow.up.left.and.arrow.down.right", L("切换全屏（⌃⌘F）")) { model.toggleFullScreen() }
+                .buttonStyle(.plain)
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .background(Color(nsColor: .controlBackgroundColor))
@@ -130,8 +133,10 @@ struct PlayerWindowView: View {
             ZStack {
                 Image(systemName: forward ? "goforward" : "gobackward").font(.system(size: 18))
                 Text("\(model.seekStep)").font(.system(size: 8, weight: .semibold).monospacedDigit()).offset(y: 1)
-            }.frame(width: 29, height: 28)
-        }.buttonStyle(.plain)
+            }
+            .frame(width: 29, height: 28)
+            .contentShape(Rectangle())
+        }
         .help(L(forward ? "快进" : "快退") + " \(model.seekStep) " + L("秒") + (forward ? " (→)" : " (←)"))
     }
 
@@ -141,8 +146,27 @@ struct PlayerWindowView: View {
                 .font(.system(size: prominent ? 18 : 14, weight: .medium))
                 .foregroundStyle(controlActiveState == .key ? Color.primary : Color.secondary)
                 .frame(width: 29, height: 28)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help(label).accessibilityLabel(label)
+        .help(label).accessibilityLabel(label)
+    }
+}
+
+private struct PlaybackControlButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let dark = colorScheme == .dark
+        let tint = dark ? Color.white : Color.black
+        let restingOpacity = dark ? 0.12 : 0.07
+        let pressedOpacity = dark ? 0.22 : 0.14
+
+        configuration.label
+            .background(tint.opacity(configuration.isPressed ? pressedOpacity : restingOpacity),
+                        in: RoundedRectangle(cornerRadius: 5))
+            .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : 0.45)
     }
 }
 

@@ -34,7 +34,7 @@ import VLCKit
   try await Task.sleep(for:.milliseconds(600))
   precondition(model.subtitles.feedback?.title == "已加载字幕")
   precondition(model.subtitles.feedback?.fileName == copy.lastPathComponent)
-  let host = NSHostingView(rootView: SubtitleFeedbackOverlay(subtitles:model.subtitles,playbackSymbol:"play.fill").frame(width:640,height:360))
+  let host = NSHostingView(rootView: SubtitleFeedbackOverlay(subtitles:model.subtitles,playbackHint: .play).frame(width:640,height:360))
   host.frame = NSRect(x:0,y:0,width:640,height:360); host.layoutSubtreeIfNeeded()
   if let bitmap = host.bitmapImageRepForCachingDisplay(in:host.bounds) {
    host.cacheDisplay(in:host.bounds,to:bitmap)

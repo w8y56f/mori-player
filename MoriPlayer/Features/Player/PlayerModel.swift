@@ -46,7 +46,10 @@ final class PlayerModel: ObservableObject {
     @Published var isLoading = false
     @Published var speed: Float = 1
     @Published private(set) var isSpeedVisible = false
-    enum PlaybackHint: String { case play = "play.fill", pause = "pause.fill" }
+    enum PlaybackHint: String {
+        case play = "开始播放"
+        case pause = "已暂停"
+    }
     @Published private(set) var playbackHint: PlaybackHint?
     private var playbackHintTask: Task<Void, Never>?
     @Published private(set) var isFullScreen = false

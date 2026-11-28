@@ -29,6 +29,9 @@
 "首次点击仅激活窗口" = "First click only activates the window";
 "反转滚轮音量方向" = "Reverse scroll wheel volume direction";
 "自动隐藏" = "Auto-hide";
+"开始播放" = "Playing";
+"播放中" = "Playing";
+"已暂停" = "Paused";
 "播放 / 暂停提示" = "Play / pause indicator";
 "倍速提示" = "Speed indicator";
 "全屏控制栏" = "Full-screen controls";

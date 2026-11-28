@@ -9,12 +9,16 @@ struct SeekBar: View {
     let value: Double
     let duration: Double
     let isEnabled: Bool
+    let isPlaying: Bool
     let onPreview: (Double?) -> Void
     let onSeek: (Double) -> Void
     let onEditingChanged: (Bool) -> Void
     @State private var preview: Double?
-    @State private var feedback: Double?
+    @State private var showsSeekFeedback = false
     @State private var feedbackTask: Task<Void, Never>?
+    @State private var hoverX: CGFloat?
+
+    private var playbackStatus: String { L(isPlaying ? "播放中" : "已暂停") }
 
     var body: some View {
         GeometryReader { geometry in
@@ -26,13 +30,24 @@ struct SeekBar: View {
                 Capsule().fill(controlActiveState == .key ? Color.accentColor : Color(nsColor: .secondaryLabelColor))
                     .frame(width: max(0, x - SeekBarGeometry.inset), height: 4)
                     .offset(x: SeekBarGeometry.inset)
-                Circle().fill(Color(nsColor: .controlColor))
-                    .overlay { Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1) }
+                Image(systemName: isPlaying ? "play.fill" : "pause.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 16, height: 16)
+                    .background(Color(nsColor: .controlColor), in: RoundedRectangle(cornerRadius: 4))
                     .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
-                    .frame(width: 16, height: 16).offset(x: x - 8)
+                    .offset(x: x - SeekBarGeometry.inset)
             }
             .frame(width: width, height: 28)
             .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let location):
+                    hoverX = isEnabled ? location.x : nil
+                case .ended:
+                    hoverX = nil
+                }
+            }
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { event in
                     guard isEnabled else { return }
@@ -40,35 +55,42 @@ struct SeekBar: View {
                     if preview == nil { onEditingChanged(true) }
                     let target = SeekBarGeometry.time(at: event.location.x, duration: duration, width: width)
                     preview = target
-                    feedback = target
                     onPreview(target)
                 }
                 .onEnded { event in
                     guard isEnabled else { return }
+                    hoverX = CGRect(x: 0, y: 0, width: width, height: 28).contains(event.location)
+                        ? event.location.x : nil
                     let target = SeekBarGeometry.time(at: event.location.x, duration: duration, width: width)
                     onSeek(target)
                     preview = nil
                     onPreview(nil)
                     onEditingChanged(false)
-                    feedback = target
+                    showsSeekFeedback = true
                     feedbackTask?.cancel()
                     feedbackTask = Task { @MainActor in
                         do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
-                        feedback = nil
+                        showsSeekFeedback = false
                     }
                 })
             .overlay(alignment: .topLeading) {
-                if let time = preview ?? feedback {
-                    let bubbleWidth: CGFloat = duration >= 3600 ? 82 : 62
-                    let targetX = SeekBarGeometry.position(for: time, duration: duration, width: width)
-                    Text(PlayerModel.time(time))
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.white)
-                        .frame(width: bubbleWidth, height: 24)
-                        .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 6))
-                        .offset(x: min(max(targetX - bubbleWidth / 2, 0), max(0, width - bubbleWidth)), y: -26)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                let showsStatus = preview != nil || showsSeekFeedback
+                if isEnabled, duration.isFinite, duration > 0, let anchor = showsStatus ? x : hoverX {
+                    let time = showsStatus ? (preview ?? value)
+                        : SeekBarGeometry.time(at: anchor, duration: duration, width: width)
+                    let timestamp = PlayerModel.time(time)
+                    SeekBubbleLayout(anchor: anchor) {
+                        Text(showsStatus ? "\(timestamp) · \(playbackStatus)" : timestamp)
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .frame(height: 24)
+                            .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    .frame(width: width)
+                    .offset(y: -26)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
             }
         }
@@ -78,7 +100,7 @@ struct SeekBar: View {
         .allowsHitTesting(isEnabled)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L("播放进度"))
-        .accessibilityValue("\(PlayerModel.time(preview ?? value)) / \(PlayerModel.time(duration))")
+        .accessibilityValue("\(PlayerModel.time(preview ?? value)) / \(PlayerModel.time(duration)), \(playbackStatus)")
         .accessibilityAdjustableAction { direction in
             guard isEnabled else { return }
             switch direction {
@@ -90,18 +112,40 @@ struct SeekBar: View {
         .onChange(of: isEnabled) { _, enabled in if !enabled { reset() } }
         // The owner resets interaction state when closing/changing fullscreen.
         // Destruction must not write bindings back into the disappearing graph.
-        .onDisappear { feedbackTask?.cancel() }
+        .onDisappear {
+            feedbackTask?.cancel()
+            showsSeekFeedback = false
+            hoverX = nil
+        }
     }
 
     private func reset() {
         feedbackTask?.cancel()
         feedbackTask = nil
-        feedback = nil
+        showsSeekFeedback = false
+        hoverX = nil
         if preview != nil {
             preview = nil
             onPreview(nil)
             onEditingChanged(false)
         }
+    }
+}
+
+private struct SeekBubbleLayout: Layout {
+    let anchor: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let bubble = subviews[0].sizeThatFits(.unspecified)
+        return CGSize(width: proposal.width ?? bubble.width, height: bubble.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let bubble = subviews[0]
+        let halfWidth = bubble.sizeThatFits(.unspecified).width / 2
+        let center = bounds.width < 2 * halfWidth ? bounds.midX
+            : bounds.minX + min(max(anchor, halfWidth), bounds.width - halfWidth)
+        bubble.place(at: CGPoint(x: center, y: bounds.minY), anchor: .top, proposal: .unspecified)
     }
 }
 
