@@ -107,7 +107,11 @@ struct PlayerWindowView: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 14) {
+        let waveformTint: Color? = showsWaveform
+            ? (model.isWindowFocused ? PlaybackControlButtonStyle.selectedGreen : Color.secondary.opacity(0.18))
+            : nil
+
+        return HStack(spacing: 14) {
             HStack(spacing: 4) {
                 skipButton(forward: false)
                 control(model.isPlaying ? "pause.fill" : "play.fill", L("播放 / 暂停（空格）"), prominent: true) { model.togglePlayback() }
@@ -141,10 +145,10 @@ struct PlayerWindowView: View {
                 showsWaveform.toggle()
             } label: {
                 Image(systemName: "waveform")
-                    .foregroundStyle(showsWaveform && model.isWindowFocused ? Color.accentColor : focusAwareControlColor)
+                    .foregroundStyle(showsWaveform && model.isWindowFocused ? Color.white : focusAwareControlColor)
                     .frame(width: 29, height: 28)
             }
-            .buttonStyle(PlaybackControlButtonStyle())
+            .buttonStyle(PlaybackControlButtonStyle(selectedTint: waveformTint, showsRestingBackground: false))
             .disabled(!model.canPlay)
             .help(L("音频波形")).accessibilityLabel(L("音频波形"))
             .accessibilityAddTraits(showsWaveform ? [.isSelected] : [])
@@ -219,7 +223,10 @@ struct PlayerWindowView: View {
 }
 
 private struct PlaybackControlButtonStyle: ButtonStyle {
+    static let selectedGreen = Color(red: 0.29, green: 0.49, blue: 0.38)
+
     var selectedTint: Color? = nil
+    var showsRestingBackground = true
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
 
@@ -231,7 +238,7 @@ private struct PlaybackControlButtonStyle: ButtonStyle {
 
         configuration.label
             .background(selectedTint?.opacity(configuration.isPressed ? 0.82 : 1)
-                            ?? tint.opacity(configuration.isPressed ? pressedOpacity : restingOpacity),
+                            ?? tint.opacity(configuration.isPressed ? pressedOpacity : (showsRestingBackground ? restingOpacity : 0)),
                         in: RoundedRectangle(cornerRadius: 5))
             .contentShape(Rectangle())
             .opacity(isEnabled ? 1 : 0.45)
@@ -240,10 +247,9 @@ private struct PlaybackControlButtonStyle: ButtonStyle {
 
 private struct PinToggleStyle: ToggleStyle {
     let isWindowFocused: Bool
-    private let forestGreen = Color(red: 0.29, green: 0.49, blue: 0.38)
 
     func makeBody(configuration: Configuration) -> some View {
-        let selectedTint = isWindowFocused && configuration.isOn ? forestGreen : nil
+        let selectedTint = isWindowFocused && configuration.isOn ? PlaybackControlButtonStyle.selectedGreen : nil
 
         Button { configuration.isOn.toggle() } label: {
             configuration.label
