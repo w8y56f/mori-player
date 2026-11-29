@@ -242,9 +242,11 @@ final class PlaybackSurface: NSView {
         }
     }
 
+    static let defaultReverseVolumeScroll = true
+
     override func scrollWheel(with event: NSEvent) {
         guard event.phase != .ended, event.momentumPhase == [] else { return }
-        let reverse = UserDefaults.standard.object(forKey: "reverseVolumeScroll") as? Bool ?? false
+        let reverse = UserDefaults.standard.object(forKey: "reverseVolumeScroll") as? Bool ?? Self.defaultReverseVolumeScroll
         model?.changeVolume(by: Self.volumeChange(delta: event.scrollingDeltaY,
             invertedBySystem: event.isDirectionInvertedFromDevice,
             precise: event.hasPreciseScrollingDeltas, reverse: reverse))

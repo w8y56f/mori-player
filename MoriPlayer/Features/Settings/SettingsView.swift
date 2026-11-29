@@ -8,7 +8,7 @@ struct SettingsView: View {
     @AppStorage("autoLoadSubtitles") private var autoLoadSubtitles = true
     @AppStorage("activateOnFirstClick") private var activateOnFirstClick = false
     @AppStorage("rememberPlaybackPosition") private var rememberPlaybackPosition = true
-    @AppStorage("reverseVolumeScroll") private var reverseVolumeScroll = false
+    @AppStorage("reverseVolumeScroll") private var reverseVolumeScroll = PlaybackSurface.defaultReverseVolumeScroll
     @AppStorage("allowMultipleWindows") private var allowMultipleWindows = false
     @AppStorage("quitOnLastPlayerClose") private var quitOnLastPlayerClose = true
     @AppStorage("initialWindowSizeMode") private var initialWindowSizeMode: InitialWindowSizeMode = .smart
@@ -60,7 +60,7 @@ struct SettingsView: View {
         initialVolumeMode = .remember
         fixedInitialVolume = VolumePreferences.defaultVolume
         activateOnFirstClick = false
-        reverseVolumeScroll = false
+        reverseVolumeScroll = PlaybackSurface.defaultReverseVolumeScroll
     }
 
     private var generalPanel: some View {
