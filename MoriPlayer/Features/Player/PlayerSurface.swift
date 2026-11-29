@@ -67,14 +67,14 @@ final class PlaybackSurface: NSView {
     }
 
     private var activationOnlyClick = false
-    private var gesture = PlaybackPointerGesture()
+    private let gesture = PlaybackClicks()
     private var mouseDownEvent: NSEvent?
     private weak var trackedWindow: NSWindow?
     private var previousAcceptsMouseMovedEvents = false
     private var isShutDown = false
 
     private var activateOnFirstClick: Bool {
-        UserDefaults.standard.object(forKey: "activateOnFirstClick") as? Bool ?? true
+        UserDefaults.standard.object(forKey: "activateOnFirstClick") as? Bool ?? false
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
@@ -86,7 +86,6 @@ final class PlaybackSurface: NSView {
 
     weak var model: PlayerModel?
     private var eventMonitor: Any?
-    private var clickTask: Task<Void, Never>?
     override var acceptsFirstResponder: Bool { true }
 
     override func viewDidMoveToWindow() {
@@ -96,7 +95,6 @@ final class PlaybackSurface: NSView {
         NotificationCenter.default.removeObserver(self)
         trackedWindow?.acceptsMouseMovedEvents = previousAcceptsMouseMovedEvents
         trackedWindow = nil
-        clickTask?.cancel()
         gesture.reset()
         guard !isShutDown, let window else {
             model?.setWindowFocused(false)
@@ -168,7 +166,6 @@ final class PlaybackSurface: NSView {
 
     @objc private func windowResignedKey(_ notification: Notification) {
         model?.setWindowFocused(false)
-        clickTask?.cancel()
         gesture.reset()
         mouseDownEvent = nil
         model?.setControlsInteracting(false)
@@ -206,7 +203,7 @@ final class PlaybackSurface: NSView {
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         layer?.borderWidth = 0
         guard let url = droppedURL(from: sender), let model else { return false }
-        clickTask?.cancel()
+        gesture.reset()
         if SubtitleFiles.accepts(url) { model.subtitles.load(url) } else { model.open(url) }
         window?.makeFirstResponder(self)
         return true
@@ -215,7 +212,6 @@ final class PlaybackSurface: NSView {
     override func concludeDragOperation(_ sender: NSDraggingInfo?) { layer?.borderWidth = 0 }
 
     override func mouseDown(with event: NSEvent) {
-        clickTask?.cancel()
         let activationOnly = activationOnlyClick ||
             (activateOnFirstClick && (!NSApp.isActive || window?.isKeyWindow != true))
         activationOnlyClick = false
@@ -223,13 +219,12 @@ final class PlaybackSurface: NSView {
         window?.makeFirstResponder(self)
         mouseDownEvent = event
         gesture.begin(at: event.locationInWindow, timestamp: event.timestamp,
-                      clickCount: event.clickCount, activationOnly: activationOnly,
+                      interval: PlaybackClickInterval.read(), activationOnly: activationOnly,
                       canDrag: window.map { $0.isMovable && !$0.styleMask.contains(.fullScreen) } ?? false)
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard gesture.beginDragIfNeeded(at: event.locationInWindow), let mouseDownEvent else { return }
-        clickTask?.cancel()
         window?.performDrag(with: mouseDownEvent)
         // performDrag runs its own tracking loop and may consume mouseUp.
         gesture.reset()
@@ -238,18 +233,12 @@ final class PlaybackSurface: NSView {
 
     override func mouseUp(with event: NSEvent) {
         mouseDownEvent = nil
-        switch gesture.finish(timestamp: event.timestamp) {
-        case .none: break
-        case .doubleClick:
-            clickTask?.cancel()
-            model?.toggleFullScreen()
-        case .click:
-            let item = model?.player.media
-            clickTask = Task { [weak self] in
-                do { try await Task.sleep(for: .seconds(NSEvent.doubleClickInterval)) } catch { return }
-                guard let self, let item, self.model?.player.media === item else { return }
-                self.model?.togglePlayback()
-            }
+        let item = model?.player.media
+        gesture.end(timestamp: event.timestamp) { [weak self] in
+            guard let self, let item, self.model?.player.media === item else { return }
+            self.model?.togglePlayback()
+        } doubleClick: { [weak self] in
+            self?.model?.toggleFullScreen()
         }
     }
 
@@ -274,7 +263,6 @@ final class PlaybackSurface: NSView {
         isShutDown = true
         if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }
         eventMonitor = nil
-        clickTask?.cancel()
         NotificationCenter.default.removeObserver(self)
         trackedWindow?.acceptsMouseMovedEvents = previousAcceptsMouseMovedEvents
         trackedWindow = nil
@@ -287,6 +275,61 @@ final class PlaybackSurface: NSView {
     }
 }
 
+enum PlaybackClickInterval {
+    static let key = "playbackDoubleClickMilliseconds"
+    static let defaultMilliseconds = 200
+    static let presets = [200, 300, 400]
+
+    static func seconds(for milliseconds: Int) -> TimeInterval {
+        presets.contains(milliseconds) ? Double(milliseconds) / 1000 : NSEvent.doubleClickInterval
+    }
+
+    static func read(from preferences: UserDefaults = .standard) -> TimeInterval {
+        seconds(for: preferences.object(forKey: key) as? Int ?? defaultMilliseconds)
+    }
+}
+
+@MainActor
+final class PlaybackClicks {
+    private var pointer = PlaybackPointerGesture()
+    private var timer: Task<Void, Never>?
+    private var pending: (() -> Void)?
+    private var interval: TimeInterval = 0
+
+    func begin(at point: CGPoint, timestamp: TimeInterval, interval: TimeInterval, activationOnly: Bool, canDrag: Bool) {
+        pointer.begin(at: point, timestamp: timestamp, interval: self.interval,
+                      activationOnly: activationOnly, canDrag: canDrag)
+        timer?.cancel()
+        if !pointer.isDoubleClick && !activationOnly { pending?() }
+        pending = nil
+        self.interval = interval
+    }
+
+    func beginDragIfNeeded(at point: CGPoint) -> Bool { pointer.beginDragIfNeeded(at: point) }
+
+    func end(timestamp: TimeInterval, single: @escaping () -> Void, doubleClick: () -> Void) {
+        switch pointer.finish(timestamp: timestamp) {
+        case .none: break
+        case .doubleClick: doubleClick()
+        case .click:
+            pending = single
+            timer = Task { [weak self, interval] in
+                do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+                guard let self else { return }
+                let action = pending
+                reset()
+                action?()
+            }
+        }
+    }
+
+    func reset() {
+        timer?.cancel()
+        pending = nil
+        pointer.reset()
+    }
+}
+
 /// Separates activation, click, double-click, and drag without a desktop event loop.
 struct PlaybackPointerGesture {
     enum ReleaseAction { case none, click, doubleClick }
@@ -294,17 +337,17 @@ struct PlaybackPointerGesture {
     private var activationOnly = false
     private var canDrag = false
     private var dragged = false
-    private var isDoubleClick = false
+    private(set) var isDoubleClick = false
     private var lastClick: (point: NSPoint, timestamp: TimeInterval)?
 
-    mutating func begin(at point: NSPoint, timestamp: TimeInterval, clickCount: Int,
+    mutating func begin(at point: NSPoint, timestamp: TimeInterval, interval: TimeInterval,
                         activationOnly: Bool, canDrag: Bool) {
         origin = point
         self.activationOnly = activationOnly
         self.canDrag = canDrag
         dragged = false
-        isDoubleClick = !activationOnly && clickCount == 2 && lastClick.map {
-            timestamp - $0.timestamp <= NSEvent.doubleClickInterval &&
+        isDoubleClick = !activationOnly && lastClick.map {
+            timestamp - $0.timestamp <= interval &&
                 hypot(point.x - $0.point.x, point.y - $0.point.y) <= 4
         } == true
         if activationOnly { lastClick = nil }

@@ -27,6 +27,7 @@ struct PlayerInteractionTests {
         surface.shutdown()
         try await presentationChecks()
         gestureChecks()
+        try await clickIntervalChecks()
         seekAndScrollChecks()
         print("PASS: mouse events reach the playback surface, outside clicks pass through, file drops registered, pin toggles window level, presentation timers, activation/click/drag arbitration, seek mapping and scroll direction.")
     }
@@ -83,29 +84,58 @@ struct PlayerInteractionTests {
     }
 
     @MainActor
+    static func clickIntervalChecks() async throws {
+        let domain = "MoriPlayer.ClickIntervalTests." + UUID().uuidString
+        let preferences = UserDefaults(suiteName: domain)!
+        defer { preferences.removePersistentDomain(forName: domain) }
+        precondition(PlaybackClickInterval.read(from: preferences) == 0.20)
+        preferences.set(0, forKey: PlaybackClickInterval.key)
+        precondition(PlaybackClickInterval.read(from: preferences) == NSEvent.doubleClickInterval)
+        let clicks = PlaybackClicks()
+        for preset in PlaybackClickInterval.presets {
+            let interval = PlaybackClickInterval.seconds(for: preset)
+            precondition(interval == Double(preset) / 1000)
+            var singles = 0
+            var doubles = 0
+            func tap(at time: Double) {
+                clicks.begin(at: .zero, timestamp: time, interval: interval, activationOnly: false, canDrag: true)
+                clicks.end(timestamp: time, single: { singles += 1 }, doubleClick: { doubles += 1 })
+            }
+            tap(at: 1)
+            tap(at: 1 + interval - 0.01)
+            precondition(doubles == 1 && singles == 0)
+            tap(at: 2)
+            tap(at: 2 + interval + 0.01)
+            try await Task.sleep(for: .seconds(interval + 0.08))
+            precondition(doubles == 1 && singles == 2)
+            clicks.reset()
+        }
+    }
+
+    @MainActor
     static func gestureChecks() {
         var gesture = PlaybackPointerGesture()
         let point = NSPoint(x: 100, y: 100)
         // An activation click must not count towards a later double-click.
-        gesture.begin(at: point, timestamp: 0, clickCount: 1, activationOnly: true, canDrag: true)
+        gesture.begin(at: point, timestamp: 0, interval: 0.2, activationOnly: true, canDrag: true)
         precondition(!gesture.beginDragIfNeeded(at: NSPoint(x: 103, y: 100)))
         precondition(gesture.finish(timestamp: 0.05) == .none)
-        gesture.begin(at: point, timestamp: 0.1, clickCount: 2, activationOnly: false, canDrag: true)
+        gesture.begin(at: point, timestamp: 0.1, interval: 0.2, activationOnly: false, canDrag: true)
         precondition(gesture.finish(timestamp: 0.15) == .click)
         gesture.reset()
-        gesture.begin(at: point, timestamp: 1, clickCount: 1, activationOnly: false, canDrag: true)
+        gesture.begin(at: point, timestamp: 1, interval: 0.2, activationOnly: false, canDrag: true)
         precondition(!gesture.beginDragIfNeeded(at: NSPoint(x: 103, y: 100)))
         precondition(gesture.finish(timestamp: 1.05) == .click)
-        gesture.begin(at: point, timestamp: 1.06, clickCount: 2, activationOnly: false, canDrag: true)
+        gesture.begin(at: point, timestamp: 1.06, interval: 0.2, activationOnly: false, canDrag: true)
         precondition(gesture.finish(timestamp: 1.1) == .doubleClick)
-        gesture.begin(at: point, timestamp: 2, clickCount: 1, activationOnly: false, canDrag: true)
+        gesture.begin(at: point, timestamp: 2, interval: 0.2, activationOnly: false, canDrag: true)
         precondition(gesture.beginDragIfNeeded(at: NSPoint(x: 105, y: 100)))
         precondition(!gesture.beginDragIfNeeded(at: NSPoint(x: 110, y: 100)))
         precondition(gesture.finish(timestamp: 3) == .none)
         // A hold without movement remains a click on release, never on press.
-        gesture.begin(at: point, timestamp: 4, clickCount: 1, activationOnly: false, canDrag: true)
+        gesture.begin(at: point, timestamp: 4, interval: 0.2, activationOnly: false, canDrag: true)
         precondition(gesture.finish(timestamp: 6) == .click)
-        gesture.begin(at: point, timestamp: 7, clickCount: 1, activationOnly: false, canDrag: false)
+        gesture.begin(at: point, timestamp: 7, interval: 0.2, activationOnly: false, canDrag: false)
         precondition(!gesture.beginDragIfNeeded(at: NSPoint(x: 120, y: 100)))
         gesture.reset()
         precondition(gesture.finish(timestamp: 8) == .none)
@@ -114,16 +144,16 @@ struct PlayerInteractionTests {
         // Drag release never toggles playback and cannot seed a double-click.
         for activationOnly in [false, true] {
             gesture.reset()
-            gesture.begin(at: point, timestamp: 10, clickCount: 1,
+            gesture.begin(at: point, timestamp: 10, interval: 0.2,
                           activationOnly: activationOnly, canDrag: true)
             precondition(gesture.beginDragIfNeeded(at: NSPoint(x: 105, y: 100)))
             precondition(gesture.finish(timestamp: 10.05) == .none)
-            gesture.begin(at: point, timestamp: 10.1, clickCount: 2,
+            gesture.begin(at: point, timestamp: 10.1, interval: 0.2,
                           activationOnly: false, canDrag: true)
             precondition(gesture.finish(timestamp: 10.15) == .click)
         }
         // Fullscreen / nonmovable windows must not start a drag, even when inactive.
-        gesture.begin(at: point, timestamp: 11, clickCount: 1,
+        gesture.begin(at: point, timestamp: 11, interval: 0.2,
                       activationOnly: true, canDrag: false)
         precondition(!gesture.beginDragIfNeeded(at: NSPoint(x: 120, y: 100)))
         precondition(gesture.finish(timestamp: 11.1) == .none)

@@ -6,3 +6,5 @@ DerivedData/
 xcuserdata/
 *.xcscmblueprint
 *.xccheckout
+
+__pycache__/

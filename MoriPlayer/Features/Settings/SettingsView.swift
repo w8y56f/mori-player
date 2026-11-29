@@ -2,10 +2,11 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject private var navigation = SettingsNavigation.shared
+    @AppStorage(PlaybackClickInterval.key) private var milliseconds = PlaybackClickInterval.defaultMilliseconds
     @AppStorage("seekStepSeconds") private var seekStepSeconds = 5
     @AppStorage("appLanguage") private var appLanguage = "system"
     @AppStorage("autoLoadSubtitles") private var autoLoadSubtitles = true
-    @AppStorage("activateOnFirstClick") private var activateOnFirstClick = true
+    @AppStorage("activateOnFirstClick") private var activateOnFirstClick = false
     @AppStorage("rememberPlaybackPosition") private var rememberPlaybackPosition = true
     @AppStorage("reverseVolumeScroll") private var reverseVolumeScroll = false
     @AppStorage("allowMultipleWindows") private var allowMultipleWindows = false
@@ -18,8 +19,10 @@ struct SettingsView: View {
     var body: some View {
         TabView(selection: $navigation.selectedTab) {
             generalPanel
-                .tabItem { Label(L("General（通用）"), systemImage: "gearshape") }.tag(0)
+                .safeAreaInset(edge: .bottom) { restoreFooter(action: restoreGeneralDefaults) }
+                .tabItem { Label(L("通用"), systemImage: "gearshape") }.tag(0)
             appearancePanel
+                .safeAreaInset(edge: .bottom) { restoreFooter { appearanceController.select(.system) } }
                 .tabItem { Label(L("外观"), systemImage: "circle.lefthalf.filled") }.tag(1)
             ScrollView {
                 shortcutsPanel
@@ -32,6 +35,32 @@ struct SettingsView: View {
         .onChange(of: appLanguage) { _, _ in LanguageMenuController.synchronize() }
         .frame(width: 580, height: 620)
         .modifier(PlayerAppearanceModifier(controller: appearanceController))
+    }
+
+    private func restoreFooter(action: @escaping () -> Void) -> some View {
+        VStack(spacing: 0) {
+            Divider()
+            Button(L("恢复本页默认值"), action: action)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+        }
+        .background(.bar)
+    }
+
+    private func restoreGeneralDefaults() {
+        appLanguage = "system"
+        initialWindowSizeMode = .smart
+        quitOnLastPlayerClose = true
+        allowMultipleWindows = false
+        autoLoadSubtitles = true
+        seekStepSeconds = 5
+        milliseconds = PlaybackClickInterval.defaultMilliseconds
+        rememberPlaybackPosition = true
+        initialVolumeMode = .remember
+        fixedInitialVolume = VolumePreferences.defaultVolume
+        activateOnFirstClick = false
+        reverseVolumeScroll = false
     }
 
     private var generalPanel: some View {
@@ -48,6 +77,7 @@ struct SettingsView: View {
                     ForEach(InitialWindowSizeMode.allCases) { mode in Text(mode.title).tag(mode) }
                 }
                 .pickerStyle(.menu)
+                .id(appLanguage)
                 Text(L("智能适配屏幕按视频比例选择合适大小；记住上次窗口大小会恢复手动调整的尺寸；原始尺寸以实际像素 1:1 为目标，过大时缩小到屏幕内。"))
                     .font(.callout).foregroundStyle(.secondary)
                 Text(L("手动调整后，同一窗口后续视频保持大小；同组标签页共用尺寸。设置对之后打开的视频或新窗口生效。"))
@@ -84,6 +114,9 @@ struct SettingsView: View {
                     }
                 }
 
+                PlaybackClickSettings(milliseconds: $milliseconds)
+                    .id(appLanguage)
+
                 Toggle(L("记住播放位置"), isOn: $rememberPlaybackPosition)
                 Text(L("再次打开同一文件时从上次位置继续。播放结束或点击停止后从头播放。记录保存在应用的持久配置中，关闭此选项后不读取或更新记录。"))
                     .font(.callout).foregroundStyle(.secondary)
@@ -93,6 +126,7 @@ struct SettingsView: View {
                     ForEach(InitialVolumeMode.allCases) { mode in Text(mode.title).tag(mode) }
                 }
                 .pickerStyle(.menu)
+                .id(appLanguage)
                 if initialVolumeMode == .fixed {
                     HStack(spacing: 12) {
                         Slider(value: Binding(
@@ -137,7 +171,7 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.radioGroup)
-                Text(L("默认为深色模式。选择跟随系统后，外观会随 macOS 自动切换。"))
+                Text(L("默认跟随系统，外观会随 macOS 自动切换。"))
                     .font(.callout).foregroundStyle(.secondary)
             } header: {
                 Text(L("外观")).font(.title2.bold())
@@ -205,5 +239,84 @@ struct SettingsView: View {
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
                 .fixedSize()
         }
+    }
+}
+
+private struct PlaybackClickSettings: View {
+    @Binding var milliseconds: Int
+    @State private var systemInterval = NSEvent.doubleClickInterval
+    @State private var clicks = PlaybackClicks()
+    @State private var pressing = false
+    @State private var open = false
+    @State private var single = false
+    @State private var clearHint: Task<Void, Never>?
+
+    private func durationText(_ interval: TimeInterval) -> String {
+        String(format: "%.2f", interval) + " " + L("秒")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 14) {
+                Picker(L("画面双击间隔"), selection: $milliseconds) {
+                    Text(L("跟随系统") + " (" + durationText(systemInterval) + ")").tag(0)
+                    ForEach(PlaybackClickInterval.presets, id: \.self) { preset in
+                        Text(durationText(PlaybackClickInterval.seconds(for: preset))).tag(preset)
+                    }
+                }
+                VStack(spacing: 3) {
+                    ZStack(alignment: .top) {
+                        Image(systemName: "shippingbox.fill")
+                            .font(.system(size: 24))
+                            .foregroundStyle(Color.accentColor)
+                            .offset(y: pressing ? 10 : 8)
+                        if open { Text("🌱").offset(y: -5).transition(.scale) }
+                    }
+                    .frame(width: 64, height: 38)
+                    Text(L(single ? "单击" : "双击试试")).font(.caption)
+                }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { event in
+                        if !pressing {
+                            pressing = true
+                            clicks.begin(at: event.startLocation, timestamp: ProcessInfo.processInfo.systemUptime,
+                                         interval: PlaybackClickInterval.seconds(for: milliseconds),
+                                         activationOnly: false, canDrag: true)
+                        }
+                        _ = clicks.beginDragIfNeeded(at: event.location)
+                    }
+                    .onEnded { _ in
+                        pressing = false
+                        clicks.end(timestamp: ProcessInfo.processInfo.systemUptime) {
+                            single = true
+                            clearHint?.cancel()
+                            clearHint = Task { @MainActor in
+                                do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
+                                single = false
+                            }
+                        } doubleClick: {
+                            single = false
+                            withAnimation(.easeOut(duration: 0.15)) { open.toggle() }
+                        }
+                    })
+            }
+            Text(L("间隔越短，单击播放或暂停越快，双击切换全屏也需要点得更快。"))
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        .onAppear { systemInterval = NSEvent.doubleClickInterval }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            systemInterval = NSEvent.doubleClickInterval
+        }
+        .onChange(of: milliseconds) { reset() }
+        .onDisappear { reset() }
+    }
+
+    private func reset() {
+        clicks.reset()
+        clearHint?.cancel()
+        pressing = false
+        open = false
+        single = false
     }
 }

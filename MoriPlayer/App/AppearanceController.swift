@@ -16,7 +16,7 @@ final class AppearanceController: NSObject, ObservableObject {
     init(preferences: UserDefaults = .standard, application: NSApplication = .shared) {
         self.preferences = preferences
         self.application = application
-        let selected = AppAppearance(rawValue: preferences.string(forKey: "appearance") ?? "dark") ?? .dark
+        let selected = AppAppearance(rawValue: preferences.string(forKey: "appearance") ?? "system") ?? .system
         selection = selected
         colorScheme = Self.resolve(selected, systemAppearance: application.effectiveAppearance)
         super.init()
@@ -45,7 +45,7 @@ final class AppearanceController: NSObject, ObservableObject {
     }
 
     private func synchronize() {
-        let selected = AppAppearance(rawValue: preferences.string(forKey: "appearance") ?? "dark") ?? .dark
+        let selected = AppAppearance(rawValue: preferences.string(forKey: "appearance") ?? "system") ?? .system
         let resolved = Self.resolve(selected, systemAppearance: application.effectiveAppearance)
         if selection != selected { selection = selected }
         if colorScheme != resolved { colorScheme = resolved }

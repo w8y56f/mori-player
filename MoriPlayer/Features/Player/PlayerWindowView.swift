@@ -93,7 +93,7 @@ struct PlayerWindowView: View {
                     .font(.system(size: 14, weight: .medium))
                     .frame(width: 29, height: 28)
             }
-            .toggleStyle(PinToggleStyle())
+            .toggleStyle(PinToggleStyle(isWindowFocused: model.isWindowFocused))
             .help(model.isPinned ? L("取消窗口置顶") : L("窗口置顶"))
             .accessibilityLabel(L("窗口置顶"))
             Text("\(PlayerModel.time(scrubbing ? scrubTime : model.elapsed)) / \(PlayerModel.time(model.duration))")
@@ -181,19 +181,20 @@ private struct PlaybackControlButtonStyle: ButtonStyle {
     }
 }
 
-/// System button tint becomes neutral in inactive windows. Draw the selected
-/// state explicitly so that pin status remains visible regardless of focus.
 private struct PinToggleStyle: ToggleStyle {
-    @Environment(\.controlActiveState) private var controlActiveState
+    @Environment(\.colorScheme) private var colorScheme
+    let isWindowFocused: Bool
     private let forestGreen = Color(red: 0.29, green: 0.49, blue: 0.38)
 
     func makeBody(configuration: Configuration) -> some View {
+        let selectedBackground = isWindowFocused ? forestGreen
+            : (colorScheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.07))
+
         Button { configuration.isOn.toggle() } label: {
             configuration.label
-                .foregroundStyle(configuration.isOn ? Color.white :
-                    (controlActiveState == .key ? Color.primary : Color.secondary))
+                .foregroundStyle(isWindowFocused ? (configuration.isOn ? Color.white : Color.primary) : Color.secondary)
                 .frame(width: 40, height: 36)
-                .background(configuration.isOn ? forestGreen : Color.clear,
+                .background(configuration.isOn ? selectedBackground : Color.clear,
                             in: RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
         }

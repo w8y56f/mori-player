@@ -36,7 +36,7 @@ struct AppearanceTests {
         coordinator.ensureWindow()
         coordinator.newWindow()
         let theme = coordinator.appearanceController
-        precondition(theme.selection == .dark && theme.colorScheme == .dark)
+        precondition(theme.selection == .system && theme.colorScheme == .light)
 
         // The same modifier used by the player and Settings must update actual
         // SwiftUI environment values as well as each native hosting window.
@@ -52,7 +52,7 @@ struct AppearanceTests {
             return window
         }
         let allWindows = coordinator.controllers.compactMap(\.window) + probeWindows
-        try await check(.dark, theme: theme, windows: allWindows, recorders: recorders)
+        try await check(.light, theme: theme, windows: allWindows, recorders: recorders)
         for _ in 0..<3 {
             theme.select(.system)
             precondition(theme.colorScheme == .light, "System must resolve immediately, without a focus event")

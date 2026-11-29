@@ -6,7 +6,7 @@
 
 <img src="MoriPlayer/Resources/Assets.xcassets/AppMark.imageset/AppMark.png" width="128" alt="Mori Player 森林播放图标" />
 
-当前版本：**0.9.0**。最低系统版本：**macOS 14.0**。
+当前版本：**0.9.7**。最低系统版本：**macOS 14.0**。
 
 ## 功能
 
@@ -45,7 +45,7 @@
 | General → 初始大小 | 智能适配屏幕（默认）、记住上次窗口大小、按视频原始尺寸适配。手动调整后，同一窗口后续视频保留该大小。 |
 | General → 播放 | 快进／快退步长、记住播放位置、自动加载字幕。 |
 | General → 初始音量 | 默认记住上次音量，包括静音；首次 70%。也可指定固定初始音量，新窗口采用该值，已有窗口独立。 |
-| General → 鼠标操作 | 默认首次点击失焦播放区域仅激活窗口；下一次点击才播放／暂停。默认不反转滚轮音量方向，可在设置中修改。 |
+| General → 鼠标操作 | 默认首次点击失焦播放区域即可播放／暂停；可开启首次点击仅激活窗口。默认不反转滚轮音量方向，可在设置中修改。 |
 | 外观 | Dark（默认）、Light、跟随系统。视频与黑边不受主题影响。 |
 | 快捷键与操作 | 完整操作说明，跳转秒数随设置更新。 |
 | 关于 | 软件版本、构建时 Git 信息、Powered by Stone Wang。菜单中的“关于 Mori Player”也打开此页。 |
@@ -107,7 +107,7 @@ open ".build/ReleaseDerivedData/Build/Products/Release/Mori Player.app"
 
 ## 版本与数据
 
-关于页示例：`0.9.0 (abc1234 - dirty)`。括号内为构建时 Git 短 commit ID；存在未提交改动时追加 `dirty`。干净提交后重新构建会显示 `0.9.0 (abc1234)`。Git 不可用时显示 `unknown`。
+关于页示例：`0.9.7 (abc1234 - dirty)`。括号内为构建时 Git 短 commit ID；存在未提交改动时追加 `dirty`。干净提交后重新构建会显示 `0.9.7 (abc1234)`。Git 不可用时显示 `unknown`。
 
 构建脚本生成并打包 `BuildMetadata.json`，不改写源码；运行应用时无需 Git。提交后需要重新构建，正在运行的旧进程不会自动获得新版本信息。
 
@@ -172,6 +172,6 @@ Tests/                       独立 Swift/Python 回归检查
 
 项目级发布技能见 [mori-release](.agents/skills/mori-release/SKILL.md)。在 Codex 中可明确调用 `$mori-release`，例如“使用 $mori-release 将当前版本发布到 GitHub Release”。技能先显示 Git 工作区及上游同步状态；有未提交改动时询问提交并推送，只有未推送提交时询问推送，完成后再打包发布。
 
-`python3 Scripts/Release.py status` 只检查本地状态。`package` 要求干净且已推送的提交，构建 universal arm64/x86_64 Release 并生成 `.build/releases/v<版本>/MoriPlayer-<版本>-macOS.dmg`、`SHA256SUMS.txt` 及本地清单。DMG 中包含应用、Applications 快捷方式和安装说明。
+`python3 Scripts/Release.py status` 只检查本地状态。`package` 要求干净且已推送的提交，构建 universal arm64/x86_64 Release 并生成 `.build/releases/v<版本>/MoriPlayer-<版本>-macOS-universal.dmg`、`SHA256SUMS.txt` 及本地清单。DMG 中包含应用、Applications 快捷方式和安装说明。
 
 `publish --notes <中英文说明文件>` 按版本创建 GitHub Release，上传 DMG 和校验文件，已有版本不覆盖。当前 ad hoc 构建必须明确使用 `--allow-unnotarized`，并作为未公证预发布提供；正式公证构建需在 `package` 时传入现有 Developer ID、Team ID 和钥匙串 notarytool 配置。凭据不存入仓库。创建 skill 不会自动提交、推送或发布。

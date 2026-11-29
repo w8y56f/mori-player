@@ -1,4 +1,4 @@
-"General（通用）" = "General";
+"通用" = "General";
 "跟随系统" = "Follow System";
 "语言" = "Language";
 "中文" = "中文";
@@ -49,7 +49,7 @@
 "开启后，播放器失焦时，第一次点击播放区域只激活窗口，不改变播放状态；再次点击才播放或暂停。适用于播放与暂停状态。" = "When inactive, the first click on the video activates the window without changing playback. Click again to play or pause. Applies during playback and while paused.";
 "播放或暂停、聚焦或失焦时，均可按住播放区域拖动窗口，不改变播放状态；全屏时不可拖动。" = "Drag the video area to move the window, playing or paused, active or inactive, without changing playback. Unavailable in full screen.";
 "鼠标停在控制栏上或正在操作按钮、滑块时，控制栏保持显示。" = "Controls stay visible while hovering over them or using a button or slider.";
-"默认为深色模式。选择跟随系统后，外观会随 macOS 自动切换。" = "Dark is the default. Follow System automatically matches the macOS appearance.";
+"默认跟随系统，外观会随 macOS 自动切换。" = "By default, the theme follows the macOS appearance.";
 "主题应用于播放器和 Settings；视频画面及其黑边保持原样。" = "Theme applies to the player and Settings. Video and letterboxing keep their original appearance.";
 "在播放器窗口中使用以下操作。" = "Use these controls in the player window.";
 "文件与播放" = "Files & Playback";
@@ -135,3 +135,8 @@
 "快退" = "Backward";
 "秒" = "seconds";
 "快进／快退步长" = "Seek step";
+"画面双击间隔" = "Video double-click interval";
+"双击试试" = "Try double-clicking";
+"单击" = "Single click";
+"间隔越短，单击播放或暂停越快，双击切换全屏也需要点得更快。" = "A shorter interval makes single-click playback respond sooner and requires a faster double-click for full screen.";
+"恢复本页默认值" = "Restore Tab Defaults";

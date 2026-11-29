@@ -113,7 +113,7 @@ def package(args):
     if status() != state:
         raise SystemExit("Source changed during build. Stop and rebuild from a clean pushed commit.")
     out.mkdir(parents=True)
-    dmg = out / f"MoriPlayer-{v}-macOS.dmg"
+    dmg = out / f"MoriPlayer-{v}-macOS-universal.dmg"
     create_dmg(app, dmg, f"Mori Player {v}")
     if args.identity:
         run("codesign", "--force", "--sign", args.identity, "--timestamp", str(dmg))
@@ -133,7 +133,7 @@ def publish(args):
     v = version()
     out = ROOT / ".build/releases" / ("v" + v)
     manifest = json.loads((out / "release.json").read_text())
-    dmg = out / f"MoriPlayer-{v}-macOS.dmg"
+    dmg = out / f"MoriPlayer-{v}-macOS-universal.dmg"
     if manifest["commit"] != state["commit"] or manifest["version"] != v or manifest["tag"] != "v" + v or manifest["repository"] != REPOSITORY:
         raise SystemExit("Package source does not match current HEAD/version.")
     digest = hashlib.sha256(dmg.read_bytes()).hexdigest()
