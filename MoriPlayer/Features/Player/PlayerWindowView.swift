@@ -89,7 +89,7 @@ struct PlayerWindowView: View {
             .buttonStyle(PlaybackControlButtonStyle())
             .disabled(!model.canPlay)
             Toggle(isOn: $model.isPinned) {
-                Image(systemName: model.isPinned ? "pin.fill" : "pin")
+                Image(systemName: model.isPinned ? "pin.fill" : "pin.slash")
                     .font(.system(size: 14, weight: .medium))
                     .frame(width: 29, height: 28)
             }
@@ -164,6 +164,7 @@ struct PlayerWindowView: View {
 }
 
 private struct PlaybackControlButtonStyle: ButtonStyle {
+    var selectedTint: Color? = nil
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
 
@@ -174,7 +175,8 @@ private struct PlaybackControlButtonStyle: ButtonStyle {
         let pressedOpacity = dark ? 0.22 : 0.14
 
         configuration.label
-            .background(tint.opacity(configuration.isPressed ? pressedOpacity : restingOpacity),
+            .background(selectedTint?.opacity(configuration.isPressed ? 0.82 : 1)
+                            ?? tint.opacity(configuration.isPressed ? pressedOpacity : restingOpacity),
                         in: RoundedRectangle(cornerRadius: 5))
             .contentShape(Rectangle())
             .opacity(isEnabled ? 1 : 0.45)
@@ -182,23 +184,17 @@ private struct PlaybackControlButtonStyle: ButtonStyle {
 }
 
 private struct PinToggleStyle: ToggleStyle {
-    @Environment(\.colorScheme) private var colorScheme
     let isWindowFocused: Bool
     private let forestGreen = Color(red: 0.29, green: 0.49, blue: 0.38)
 
     func makeBody(configuration: Configuration) -> some View {
-        let selectedBackground = isWindowFocused ? forestGreen
-            : (colorScheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.07))
+        let selectedTint = isWindowFocused && configuration.isOn ? forestGreen : nil
 
         Button { configuration.isOn.toggle() } label: {
             configuration.label
                 .foregroundStyle(isWindowFocused ? (configuration.isOn ? Color.white : Color.primary) : Color.secondary)
-                .frame(width: 40, height: 36)
-                .background(configuration.isOn ? selectedBackground : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 6))
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlaybackControlButtonStyle(selectedTint: selectedTint))
         .accessibilityValue(configuration.isOn ? L("已置顶") : L("未置顶"))
         .accessibilityAddTraits(configuration.isOn ? [.isSelected] : [])
     }
