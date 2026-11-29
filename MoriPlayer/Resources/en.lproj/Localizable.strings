@@ -140,3 +140,7 @@
 "单击" = "Single click";
 "间隔越短，单击播放或暂停越快，双击切换全屏也需要点得更快。" = "A shorter interval makes single-click playback respond sooner and requires a faster double-click for full screen.";
 "恢复本页默认值" = "Restore Tab Defaults";
+"音频波形" = "Audio Waveform";
+"正在分析音轨…" = "Analyzing audio…";
+"没有音轨" = "No audio track";
+"无法读取音轨" = "Unable to read audio track";

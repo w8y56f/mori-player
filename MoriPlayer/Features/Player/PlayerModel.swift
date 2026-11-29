@@ -96,7 +96,7 @@ final class PlayerModel: ObservableObject {
     private var isSeeking = false
     private var seekRequestedAt = Date.distantPast
     private let preferences: UserDefaults
-    private var currentURL: URL?
+    private(set) var currentURL: URL?
     private var currentFileMetadata: URLResourceValues?
     private var lastPositionSave = Date.distantPast
     private var positions: [String: PlaybackPosition]

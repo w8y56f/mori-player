@@ -10,6 +10,17 @@ struct PlayerWindowView: View {
     @State private var scrubbing = false
     @State private var scrubTime = 0.0
 
+    @State private var showsWaveform = false
+    @State private var requestedMedia: UUID?
+    @State private var waveformMedia: UUID?
+    @State private var waveform: WaveformFrame?
+    @State private var waveformError: WaveformError?
+
+    private var waveformRequest: UUID? {
+        guard model.currentURL != nil, showsWaveform || requestedMedia == model.currentMediaID else { return nil }
+        return model.currentMediaID
+    }
+
     private var focusAwareControlColor: Color {
         model.isWindowFocused ? .primary : .secondary
     }
@@ -29,6 +40,23 @@ struct PlayerWindowView: View {
             if !model.isFullScreen { controls }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: waveformRequest) {
+            guard let id = waveformRequest, let url = model.currentURL else { return }
+            requestedMedia = id
+            waveformMedia = id
+            waveform = nil
+            waveformError = nil
+            do {
+                let result = try await AudioWaveform.read(url) { partial in
+                    if !Task.isCancelled && model.currentMediaID == id { waveform = partial }
+                }
+                if !Task.isCancelled && model.currentMediaID == id { waveform = result }
+            } catch {
+                if !Task.isCancelled && model.currentMediaID == id {
+                    waveformError = error as? WaveformError ?? .unreadable
+                }
+            }
+        }
         .navigationTitle(model.fileName ?? "Mori Player")
         .onChange(of: model.isFullScreen) { _, _ in scrubbing = false }
         .onChange(of: model.isLoading) { _, loading in if loading { scrubbing = false } }
@@ -104,9 +132,22 @@ struct PlayerWindowView: View {
                     scrubbing = target != nil
                     if let target { scrubTime = target }
                 }, onSeek: model.seek(to:), onEditingChanged: model.setControlsInteracting)
+            .anchorPreference(key: SeekBounds.self, value: .bounds) { $0 }
             Text("−\(PlayerModel.time(max(0, model.duration - (scrubbing ? scrubTime : model.elapsed))))")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(focusAwareControlColor).fixedSize()
+            Button {
+                if !showsWaveform { requestedMedia = model.currentMediaID }
+                showsWaveform.toggle()
+            } label: {
+                Image(systemName: "waveform")
+                    .foregroundStyle(showsWaveform && model.isWindowFocused ? Color.accentColor : focusAwareControlColor)
+                    .frame(width: 29, height: 28)
+            }
+            .buttonStyle(PlaybackControlButtonStyle())
+            .disabled(!model.canPlay)
+            .help(L("音频波形")).accessibilityLabel(L("音频波形"))
+            .accessibilityAddTraits(showsWaveform ? [.isSelected] : [])
             SubtitleButton(subtitles: model.subtitles, enabled: model.canPlay, interaction: model.setSubtitleMenuVisible)
                 .foregroundStyle(controlActiveState == .key ? Color.primary : Color.secondary)
             HStack(spacing: 7) {
@@ -122,6 +163,20 @@ struct PlayerWindowView: View {
                 .buttonStyle(.plain)
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
+        .padding(.bottom, showsWaveform ? 40 : 0)
+        .overlayPreferenceValue(SeekBounds.self) { anchor in
+            if showsWaveform, let anchor {
+                GeometryReader { proxy in
+                    let bounds = proxy[anchor]
+                    WaveformStrip(frame: waveformMedia == model.currentMediaID ? waveform : nil,
+                                  error: waveformMedia == model.currentMediaID ? waveformError : nil,
+                                  duration: model.duration, position: scrubbing ? scrubTime : model.elapsed,
+                                  focused: model.isWindowFocused, seek: model.seek(to:))
+                        .frame(width: bounds.width, height: 34)
+                        .offset(x: bounds.minX, y: bounds.maxY + 6)
+                }
+            }
+        }
         .background {
             Color(nsColor: .controlBackgroundColor)
                 .overlay {
@@ -197,5 +252,12 @@ private struct PinToggleStyle: ToggleStyle {
         .buttonStyle(PlaybackControlButtonStyle(selectedTint: selectedTint))
         .accessibilityValue(configuration.isOn ? L("已置顶") : L("未置顶"))
         .accessibilityAddTraits(configuration.isOn ? [.isSelected] : [])
+    }
+}
+
+private struct SeekBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
     }
 }

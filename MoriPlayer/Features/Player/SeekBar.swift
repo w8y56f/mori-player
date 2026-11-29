@@ -132,7 +132,7 @@ struct SeekBar: View {
     }
 }
 
-private struct SeekBubbleLayout: Layout {
+struct SeekBubbleLayout: Layout {
     let anchor: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
