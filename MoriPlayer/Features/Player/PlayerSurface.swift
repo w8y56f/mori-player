@@ -98,12 +98,18 @@ final class PlaybackSurface: NSView {
         trackedWindow = nil
         clickTask?.cancel()
         gesture.reset()
-        guard !isShutDown, let window else { return }
+        guard !isShutDown, let window else {
+            model?.setWindowFocused(false)
+            return
+        }
         model?.window = window
         trackedWindow = window
         previousAcceptsMouseMovedEvents = window.acceptsMouseMovedEvents
         window.acceptsMouseMovedEvents = true
         model?.setFullScreen(window.styleMask.contains(.fullScreen))
+        model?.setWindowFocused(window.isKeyWindow)
+        NotificationCenter.default.addObserver(self, selector: #selector(windowBecameKey),
+                                               name: NSWindow.didBecomeKeyNotification, object: window)
         NotificationCenter.default.addObserver(self, selector: #selector(windowResignedKey),
                                                name: NSWindow.didResignKeyNotification, object: window)
         NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose),
@@ -156,7 +162,12 @@ final class PlaybackSurface: NSView {
         model?.updateWindowLevel()
     }
 
+    @objc private func windowBecameKey(_ notification: Notification) {
+        model?.setWindowFocused(true)
+    }
+
     @objc private func windowResignedKey(_ notification: Notification) {
+        model?.setWindowFocused(false)
         clickTask?.cancel()
         gesture.reset()
         mouseDownEvent = nil
@@ -271,6 +282,7 @@ final class PlaybackSurface: NSView {
         // dismantleNSView is also called while SwiftUI destroys its graph.
         // Never publish model changes here: that re-enters graph destruction.
         model?.player.drawable = nil
+        model?.setWindowFocused(false)
         model = nil
     }
 }

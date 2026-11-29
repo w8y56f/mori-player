@@ -73,7 +73,15 @@ struct SettingsView: View {
                     }
                 }
                 HStack {
-                    ForEach([5,10,15,30,60], id: \.self) { n in Button("\(n) " + L("秒")) { seekStepSeconds = n } }
+                    ForEach([5, 10, 15, 30, 60], id: \.self) { seconds in
+                        let button = Button("\(seconds) " + L("秒")) { seekStepSeconds = seconds }
+                        if seekStepSeconds == seconds {
+                            button.buttonStyle(.borderedProminent)
+                                .accessibilityAddTraits(.isSelected)
+                        } else {
+                            button.buttonStyle(.bordered)
+                        }
+                    }
                 }
 
                 Toggle(L("记住播放位置"), isOn: $rememberPlaybackPosition)

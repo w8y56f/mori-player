@@ -10,6 +10,10 @@ struct PlayerWindowView: View {
     @State private var scrubbing = false
     @State private var scrubTime = 0.0
 
+    private var focusAwareControlColor: Color {
+        model.isWindowFocused ? .primary : .secondary
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             videoArea
@@ -94,7 +98,7 @@ struct PlayerWindowView: View {
             .accessibilityLabel(L("窗口置顶"))
             Text("\(PlayerModel.time(scrubbing ? scrubTime : model.elapsed)) / \(PlayerModel.time(model.duration))")
                 .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.secondary).fixedSize()
+                .foregroundStyle(focusAwareControlColor).fixedSize()
             SeekBar(value: model.elapsed, duration: model.duration, isEnabled: model.canPlay, isPlaying: model.isPlaying,
                 onPreview: { target in
                     scrubbing = target != nil
@@ -102,12 +106,12 @@ struct PlayerWindowView: View {
                 }, onSeek: model.seek(to:), onEditingChanged: model.setControlsInteracting)
             Text("−\(PlayerModel.time(max(0, model.duration - (scrubbing ? scrubTime : model.elapsed))))")
                 .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.secondary).fixedSize()
+                .foregroundStyle(focusAwareControlColor).fixedSize()
             SubtitleButton(subtitles: model.subtitles, enabled: model.canPlay, interaction: model.setSubtitleMenuVisible)
                 .foregroundStyle(controlActiveState == .key ? Color.primary : Color.secondary)
             HStack(spacing: 7) {
                 Image(systemName: model.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .font(.system(size: 12)).foregroundStyle(focusAwareControlColor)
                     .frame(width: 24, height: 20, alignment: .center)
                 Slider(value: $model.volume, in: 0...1, onEditingChanged: model.setControlsInteracting)
                     .tint(controlActiveState == .key ? Color.accentColor : Color(nsColor: .secondaryLabelColor))
@@ -118,9 +122,15 @@ struct PlayerWindowView: View {
                 .buttonStyle(.plain)
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background {
+            Color(nsColor: .controlBackgroundColor)
+                .overlay {
+                    Color.black.opacity(model.isWindowFocused ? 0 : (colorScheme == .dark ? 0.30 : 0.10))
+                }
+        }
         .overlay(alignment: .top) { (colorScheme == .dark ? Color.white : Color.black).opacity(0.08).frame(height: 1) }
         .animation(.easeOut(duration: 0.15), value: controlActiveState)
+        .animation(.easeOut(duration: 0.15), value: model.isWindowFocused)
         .contentShape(Rectangle())
         .onHover(perform: model.setControlsHovered)
         .simultaneousGesture(DragGesture(minimumDistance: 0)
@@ -134,6 +144,7 @@ struct PlayerWindowView: View {
                 Image(systemName: forward ? "goforward" : "gobackward").font(.system(size: 18))
                 Text("\(model.seekStep)").font(.system(size: 8, weight: .semibold).monospacedDigit()).offset(y: 1)
             }
+            .foregroundStyle(focusAwareControlColor)
             .frame(width: 29, height: 28)
             .contentShape(Rectangle())
         }

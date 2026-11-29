@@ -79,8 +79,14 @@ final class PlayerModel: ObservableObject {
     @Published var isPinned = false {
         didSet { updateWindowLevel() }
     }
+    @Published private(set) var isWindowFocused = false
     weak var window: NSWindow? {
         didSet { updateWindowLevel() }
+    }
+
+    func setWindowFocused(_ focused: Bool) {
+        guard isWindowFocused != focused else { return }
+        isWindowFocused = focused
     }
     private var polling: Task<Void, Never>?
     private var loading: Task<Void, Never>?

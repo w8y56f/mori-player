@@ -7,8 +7,37 @@ struct MoriPlayerApp: App {
     var body: some Scene {
         Settings {
             SettingsView(appearanceController: appDelegate.coordinator.appearanceController)
+                .background(SettingsWindowLevelBridge().frame(width: 0, height: 0))
         }
         .commands { PlayerCommands(coordinator: appDelegate.coordinator) }
+    }
+}
+
+private struct SettingsWindowLevelBridge: NSViewRepresentable {
+    func makeNSView(context: Context) -> SettingsWindowLevelView {
+        let view = SettingsWindowLevelView()
+        for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+            NotificationCenter.default.addObserver(view, selector: #selector(SettingsWindowLevelView.updateLevel),
+                                                   name: name, object: NSApp)
+        }
+        return view
+    }
+
+    func updateNSView(_ view: SettingsWindowLevelView, context: Context) {}
+}
+
+private final class SettingsWindowLevelView: NSView {
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.collectionBehavior.insert(.managed)
+        updateLevel()
+    }
+
+    @objc func updateLevel() {
+        // Keep Settings above pinned players while Mori Player is active.
+        window?.level = NSApp.isActive ? .modalPanel : .normal
     }
 }
 

@@ -166,7 +166,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         window.title = AppBuildInfo.read().name
         window.identifier = NSUserInterfaceItemIdentifier("player.\(id.uuidString)")
         window.contentMinSize = NSSize(width: 800, height: 400)
-        window.collectionBehavior.insert(.fullScreenPrimary)
+        window.collectionBehavior.formUnion([.managed, .fullScreenPrimary])
         window.isReleasedWhenClosed = false
         window.delegate = self
         player.window = window
