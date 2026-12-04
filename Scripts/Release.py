@@ -140,7 +140,7 @@ def publish(args):
     if digest != manifest["sha256"] or (out / "SHA256SUMS.txt").read_text() != f"{digest}  {dmg.name}\n":
         raise SystemExit("Release checksum verification failed.")
     if not manifest["notarized"] and not args.allow_unnotarized:
-        raise SystemExit("Ad hoc package: explicitly pass --allow-unnotarized to publish a prerelease.")
+        raise SystemExit("Ad hoc package: explicitly pass --allow-unnotarized to publish.")
     if manifest["notarized"]:
         run("xcrun", "stapler", "validate", str(dmg), capture=False)
         run("codesign", "--verify", "--strict", str(dmg), capture=False)
@@ -148,7 +148,7 @@ def publish(args):
     if not notes.is_file() or not notes.read_text().strip():
         raise SystemExit("Provide a nonempty bilingual release notes file.")
     if not manifest["notarized"] and "not notarized" not in notes.read_text().lower():
-        raise SystemExit("Unnotarized prerelease notes must state 'not notarized'.")
+        raise SystemExit("Unnotarized release notes must state 'not notarized'.")
     tag = manifest["tag"]
     remote_tag = git("ls-remote", "origin", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}")
     if remote_tag:
@@ -157,9 +157,7 @@ def publish(args):
             raise SystemExit("Existing remote tag points to a different commit. Never move it.")
     command = ["gh", "release", "create", tag, str(dmg), str(out / "SHA256SUMS.txt"),
                "--repo", REPOSITORY, "--target", state["commit"], "--title", f"Mori Player {v}",
-               "--notes-file", str(notes)]
-    if not manifest["notarized"]:
-        command += ["--prerelease"]
+               "--notes-file", str(notes), "--latest"]
     run(*command, capture=False)
     run("gh", "release", "view", tag, "--repo", REPOSITORY, "--json", "url,tagName,isPrerelease,assets", capture=False)
 

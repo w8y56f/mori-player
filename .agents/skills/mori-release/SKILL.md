@@ -61,7 +61,8 @@ notarizes the DMG and staples the accepted ticket.
 Prepare a UTF-8 bilingual notes file under the ignored output directory, describing
 actual changes, minimum macOS version, supported architectures, drag-to-Applications
 installation and any relevant limitations. An ad hoc build must explicitly state
-“not notarized / 未公证” and is published as a prerelease. Keep source commit/version in
+“not notarized / 未公证”. Publish every new release with GitHub’s **Latest** label,
+including ad hoc builds. Keep source commit/version in
 the notes. Add the Windows download link in **both** language sections and verify
 both links in the published notes:
 - 中文：[Windows 版 Mori Player 下载](https://github.com/w8y56f/mori-player-win)
@@ -80,7 +81,8 @@ python3 Scripts/Release.py publish --notes .build/releases/vVERSION/notes.md
 
 The helper verifies current clean/pushed HEAD, version and artifact checksum before
 creating a GitHub Release at the exact commit and uploading DMG + SHA256SUMS.txt.
-After creation, verify the remote tag resolves to that commit and the release has both
+After creation, verify GitHub’s latest release points to this tag, the remote tag
+resolves to the source commit, and the release has both
 attachments with expected sizes; download the DMG to an ignored verification directory
 and compare its SHA-256. On partial upload/failure, inspect the existing release before
 retrying. Do not delete/recreate an existing release or use upload clobber implicitly.

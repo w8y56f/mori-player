@@ -174,4 +174,4 @@ Tests/                       独立 Swift/Python 回归检查
 
 `python3 Scripts/Release.py status` 只检查本地状态。`package` 要求干净且已推送的提交，构建 universal arm64/x86_64 Release 并生成 `.build/releases/v<版本>/MoriPlayer-<版本>-macOS-universal.dmg`、`SHA256SUMS.txt` 及本地清单。DMG 中包含应用、Applications 快捷方式和安装说明。
 
-`publish --notes <中英文说明文件>` 按版本创建 GitHub Release，上传 DMG 和校验文件，已有版本不覆盖。当前 ad hoc 构建必须明确使用 `--allow-unnotarized`，并作为未公证预发布提供；正式公证构建需在 `package` 时传入现有 Developer ID、Team ID 和钥匙串 notarytool 配置。凭据不存入仓库。创建 skill 不会自动提交、推送或发布。
+`publish --notes <中英文说明文件>` 按版本创建 GitHub Release，上传 DMG 和校验文件，已有版本不覆盖。当前 ad hoc 构建必须明确使用 `--allow-unnotarized`，在说明中标明未公证，GitHub 标签设为 Latest；正式公证构建需在 `package` 时传入现有 Developer ID、Team ID 和钥匙串 notarytool 配置。凭据不存入仓库。创建 skill 不会自动提交、推送或发布。
