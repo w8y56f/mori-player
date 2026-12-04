@@ -29,10 +29,39 @@ private struct SettingsWindowLevelBridge: NSViewRepresentable {
 private final class SettingsWindowLevelView: NSView {
     deinit { NotificationCenter.default.removeObserver(self) }
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let window {
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: window)
+            NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: window)
+            if NSApp.modalWindow === window { NSApp.stopModal() }
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        window?.collectionBehavior.insert(.managed)
+        guard let window else { return }
+        window.collectionBehavior.insert(.managed)
+        window.collectionBehavior.insert(.fullScreenAuxiliary)
+        window.standardWindowButton(.miniaturizeButton)?.isEnabled = false
+        NotificationCenter.default.addObserver(self, selector: #selector(beginModalWhenVisible),
+                                               name: NSWindow.didBecomeKeyNotification, object: window)
+        NotificationCenter.default.addObserver(self, selector: #selector(endModal),
+                                               name: NSWindow.willCloseNotification, object: window)
+        beginModalWhenVisible()
         updateLevel()
+    }
+
+    @objc private func beginModalWhenVisible() {
+        DispatchQueue.main.async { [weak self] in
+            guard let window = self?.window, window.isVisible, window.isKeyWindow,
+                  NSApp.modalWindow == nil else { return }
+            NSApp.runModal(for: window)
+        }
+    }
+
+    @objc private func endModal() {
+        if let window, NSApp.modalWindow === window { NSApp.stopModal() }
     }
 
     @objc func updateLevel() {

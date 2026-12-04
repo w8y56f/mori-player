@@ -3,6 +3,7 @@ import VLCKit
 
 struct PlayerSurface: NSViewRepresentable {
     @ObservedObject var model: PlayerModel
+    let onOpenSettings: () -> Void
 
     func makeNSView(context: Context) -> PlaybackSurface {
         let view = PlaybackSurface()
@@ -14,6 +15,7 @@ struct PlayerSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ view: PlaybackSurface, context: Context) {
+        view.onOpenSettings = onOpenSettings
         view.playerView.isHidden = !model.canPlay
         view.maximumPixelSize = model.isFullScreen ? nil : model.initialVideoPixelLimit
     }
@@ -85,6 +87,7 @@ final class PlaybackSurface: NSView {
     }
 
     weak var model: PlayerModel?
+    var onOpenSettings: (() -> Void)?
     private var eventMonitor: Any?
     override var acceptsFirstResponder: Bool { true }
 
@@ -210,6 +213,38 @@ final class PlaybackSurface: NSView {
     }
 
     override func concludeDragOperation(_ sender: NSDraggingInfo?) { layer?.borderWidth = 0 }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let model else { return nil }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+
+        let settings = menu.addItem(withTitle: L("设置…"), action: #selector(openSettingsFromMenu), keyEquivalent: "")
+        settings.target = self
+        let pin = menu.addItem(withTitle: L("窗口置顶"), action: #selector(togglePinFromMenu), keyEquivalent: "")
+        pin.target = self
+        pin.state = model.isPinned ? .on : .off
+        let playback = menu.addItem(withTitle: L(model.isPlaying ? "暂停" : "播放"),
+                                    action: #selector(togglePlaybackFromMenu), keyEquivalent: "")
+        playback.target = self
+        playback.isEnabled = model.canPlay
+        let mute = menu.addItem(withTitle: model.muteActionTitle, action: #selector(toggleMuteFromMenu), keyEquivalent: "")
+        mute.target = self
+        return menu
+    }
+
+    @objc private func openSettingsFromMenu() {
+        // A contextual menu can run while another application owns focus.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let window else { return }
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
+            onOpenSettings?()
+        }
+    }
+    @objc private func togglePinFromMenu() { model?.isPinned.toggle() }
+    @objc private func togglePlaybackFromMenu() { model?.togglePlayback() }
+    @objc private func toggleMuteFromMenu() { model?.toggleMute() }
 
     override func mouseDown(with event: NSEvent) {
         let activationOnly = activationOnlyClick ||

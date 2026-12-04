@@ -62,7 +62,12 @@ Prepare a UTF-8 bilingual notes file under the ignored output directory, describ
 actual changes, minimum macOS version, supported architectures, drag-to-Applications
 installation and any relevant limitations. An ad hoc build must explicitly state
 “not notarized / 未公证” and is published as a prerelease. Keep source commit/version in
-the notes. Review DMG contents and installation from the mounted image before publishing;
+the notes. Add the Windows download link in **both** language sections and verify
+both links in the published notes:
+- 中文：[Windows 版 Mori Player 下载](https://github.com/w8y56f/mori-player-win)
+- English: [Download Mori Player for Windows](https://github.com/w8y56f/mori-player-win)
+
+Review DMG contents and installation from the mounted image before publishing;
 unmount only images mounted by this run. Do not change system security settings.
 
 If the user requested publication, continue without an extra final approval. If only a

@@ -2,7 +2,8 @@ import SwiftUI
 
 struct PlayerWindowView: View {
     @AppStorage("seekStepSeconds") private var seekStepSeconds = 5
-    @AppStorage("appLanguage") private var appLanguage = "system"
+    @Environment(\.locale) private var locale
+    @Environment(\.openSettings) private var openSettings
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.controlActiveState) private var controlActiveState
     @ObservedObject var model: PlayerModel
@@ -10,6 +11,8 @@ struct PlayerWindowView: View {
     @State private var scrubbing = false
     @State private var scrubTime = 0.0
 
+    @AppStorage(PlayerModel.recordHistoryKey) private var recordsHistory = true
+    @State private var showsHistory = false
     @State private var showsWaveform = false
     @State private var requestedMedia: UUID?
     @State private var waveformMedia: UUID?
@@ -27,7 +30,14 @@ struct PlayerWindowView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            videoArea
+            HStack(spacing: 0) {
+                videoArea
+                if recordsHistory && showsHistory {
+                    Divider()
+                    PlaybackHistorySidebar(model: model, isPresented: $showsHistory)
+                        .frame(width: 280)
+                }
+            }
                 .overlay(alignment: .bottom) {
                     if model.isFullScreen {
                         controls
@@ -57,7 +67,9 @@ struct PlayerWindowView: View {
                 }
             }
         }
-        .navigationTitle(model.fileName ?? "Mori Player")
+        .onChange(of: recordsHistory) { _, enabled in
+            if !enabled { showsHistory = false }
+        }
         .onChange(of: model.isFullScreen) { _, _ in scrubbing = false }
         .onChange(of: model.isLoading) { _, loading in if loading { scrubbing = false } }
         .alert(L("无法播放"), isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
@@ -68,7 +80,7 @@ struct PlayerWindowView: View {
     private var videoArea: some View {
         ZStack {
             Color(nsColor: .textBackgroundColor)
-            PlayerSurface(model: model)
+            PlayerSurface(model: model, onOpenSettings: { openSettings() })
             if !model.canPlay && !model.isLoading {
                 VStack(spacing: 18) {
                     Image("AppMark")
@@ -93,7 +105,7 @@ struct PlayerWindowView: View {
             if model.canPlay && model.isSpeedVisible {
                 VStack {
                     HStack {
-                        Text(String(format: "%.2f×", model.speed))
+                        Text(speedText(model.speed))
                             .font(.system(size: 24, weight: .semibold, design: .rounded).monospacedDigit())
                             .foregroundStyle(.white)
                             .padding(.horizontal, 14).padding(.vertical, 8)
@@ -102,6 +114,13 @@ struct PlayerWindowView: View {
                     }
                     Spacer()
                 }.padding(16).allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if model.canPlay && model.videoPresentation != nil {
+                SubtitleFolderAccessPrompt(subtitles: model.subtitles)
+                    .id(model.currentMediaID)
+                    .padding(12)
             }
         }
     }
@@ -130,7 +149,7 @@ struct PlayerWindowView: View {
             .accessibilityLabel(L("窗口置顶"))
             Text("\(PlayerModel.time(scrubbing ? scrubTime : model.elapsed)) / \(PlayerModel.time(model.duration))")
                 .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(focusAwareControlColor).fixedSize()
+                .foregroundStyle(model.canPlay ? focusAwareControlColor : Color(nsColor: .disabledControlTextColor)).fixedSize()
             SeekBar(value: model.elapsed, duration: model.duration, isEnabled: model.canPlay, isPlaying: model.isPlaying,
                 onPreview: { target in
                     scrubbing = target != nil
@@ -139,7 +158,8 @@ struct PlayerWindowView: View {
             .anchorPreference(key: SeekBounds.self, value: .bounds) { $0 }
             Text("−\(PlayerModel.time(max(0, model.duration - (scrubbing ? scrubTime : model.elapsed))))")
                 .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(focusAwareControlColor).fixedSize()
+                .foregroundStyle(model.canPlay ? focusAwareControlColor : Color(nsColor: .disabledControlTextColor)).fixedSize()
+            speedMenu
             Button {
                 if !showsWaveform { requestedMedia = model.currentMediaID }
                 showsWaveform.toggle()
@@ -155,16 +175,48 @@ struct PlayerWindowView: View {
             SubtitleButton(subtitles: model.subtitles, enabled: model.canPlay, interaction: model.setSubtitleMenuVisible)
                 .foregroundStyle(controlActiveState == .key ? Color.primary : Color.secondary)
             HStack(spacing: 7) {
-                Image(systemName: model.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                    .font(.system(size: 12)).foregroundStyle(focusAwareControlColor)
-                    .frame(width: 24, height: 20, alignment: .center)
+                Button(action: model.toggleMute) {
+                    Image(systemName: model.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.system(size: 12)).foregroundStyle(focusAwareControlColor)
+                        .frame(width: 24, height: 28)
+                }
+                .buttonStyle(PlaybackControlButtonStyle(showsRestingBackground: false))
+                .help(model.muteActionTitle)
+                .accessibilityLabel(model.muteActionTitle)
                 Slider(value: $model.volume, in: 0...1, onEditingChanged: model.setControlsInteracting)
                     .tint(controlActiveState == .key ? Color.accentColor : Color(nsColor: .secondaryLabelColor))
                     .frame(width: 85).accessibilityLabel(L("音量"))
-                    .help(L("音量") + " \(Int(model.volume * 100))%" + L("（↑ / ↓）"))
+                    .help(L("音量") + " \(model.volumePercent)%" + L("（↑ / ↓）"))
+                Text("\(model.volumePercent)%")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(focusAwareControlColor)
+                    .frame(width: 32, alignment: .trailing)
+                    .accessibilityHidden(true)
             }
             control("arrow.up.left.and.arrow.down.right", L("切换全屏（⌃⌘F）")) { model.toggleFullScreen() }
                 .buttonStyle(.plain)
+            if recordsHistory {
+                Button { showsHistory.toggle() } label: {
+                    ZStack(alignment: .bottomTrailing) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach([13.0, 9.0, 5.0], id: \.self) { width in
+                                Capsule().frame(width: width, height: 1.5)
+                            }
+                        }
+                        .frame(width: 17, height: 16, alignment: .topLeading)
+                        Image(systemName: "clock")
+                            .font(.system(size: 9, weight: .semibold))
+                    }
+                    .foregroundStyle(showsHistory && model.isWindowFocused ? Color.white : focusAwareControlColor)
+                    .frame(width: 29, height: 28)
+                }
+                .buttonStyle(PlaybackControlButtonStyle(
+                    selectedTint: showsHistory && model.isWindowFocused ? PlaybackControlButtonStyle.selectedGreen : nil,
+                    showsRestingBackground: showsHistory))
+                .help(L("播放历史"))
+                .accessibilityLabel(L("播放历史"))
+                .accessibilityAddTraits(showsHistory ? [.isSelected] : [])
+            }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .padding(.bottom, showsWaveform ? 40 : 0)
@@ -196,6 +248,29 @@ struct PlayerWindowView: View {
             .onChanged { _ in model.setControlsInteracting(true) }
             .onEnded { _ in model.setControlsInteracting(false) })
     }
+
+    private var speedMenu: some View {
+        Menu {
+            Picker(L("播放速度"), selection: Binding(get: { model.speed }, set: { model.setSpeed($0) })) {
+                ForEach(PlayerModel.playbackSpeeds, id: \.self) { speed in
+                    Text(speedText(speed)).tag(speed)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Text(speedText(model.speed))
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(focusAwareControlColor)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(!model.canPlay)
+        .help(L("播放速度") + " (A / S)")
+        .accessibilityLabel(L("播放速度"))
+        .accessibilityValue(speedText(model.speed))
+    }
+
+    private func speedText(_ speed: Float) -> String { String(format: "%.2f×", locale: locale, speed) }
 
     private func skipButton(forward: Bool) -> some View {
         Button { model.skip(forward: forward) } label: {
@@ -265,5 +340,99 @@ private struct SeekBounds: PreferenceKey {
     static var defaultValue: Anchor<CGRect>? { nil }
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
         value = nextValue() ?? value
+    }
+}
+
+private struct PlaybackHistorySidebar: View {
+    @ObservedObject var model: PlayerModel
+    @Binding var isPresented: Bool
+    @AppStorage(PlayerModel.historyKey) private var historyData: Data?
+    @AppStorage(PlayerModel.recordHistoryKey) private var recordsHistory = true
+    @State private var confirmsClear = false
+    @State private var confirmsDisable = false
+
+    var body: some View {
+        let entries = PlayerModel.readHistory(historyData).sorted { $0.value.savedAt > $1.value.savedAt }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(L("播放历史")).font(.headline)
+                Spacer()
+                Menu {
+                    Button(L("清空播放历史…"), role: .destructive) { confirmsClear = true }
+                        .disabled(entries.isEmpty)
+                    Button(L("关闭播放历史记录"), role: .destructive) { confirmsDisable = true }
+                        .disabled(!recordsHistory)
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel(L("播放历史选项"))
+                Button { isPresented = false } label: {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(L("关闭播放历史"))
+            }
+            if !recordsHistory || entries.isEmpty {
+                Text(L(recordsHistory ? "暂无播放历史" : "播放历史记录已关闭"))
+                    .foregroundStyle(.secondary)
+                Spacer()
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 4) {
+                        ForEach(entries, id: \.key) { path, entry in
+                            historyRow(path, entry: entry)
+                        }
+                    }
+                    .padding(1)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .alert(L("清空播放历史…"), isPresented: $confirmsClear) {
+            Button(L("取消"), role: .cancel) {}
+            Button(L("清空"), role: .destructive) { PlayerModel.clearHistory() }
+        } message: {
+            Text(L("这将删除所有播放历史和已保存的播放位置。"))
+        }
+        .alert(L("记录播放历史"), isPresented: $confirmsDisable) {
+            Button(L("取消"), role: .cancel) {}
+            Button(L("关闭记录"), role: .destructive) { PlayerModel.disableHistory() }
+        } message: {
+            Text(L("关闭后将清空所有播放历史和已保存的播放位置。确定继续吗？") + "\n\n"
+                 + L("你可以随时在设置中重新开启记录。"))
+        }
+    }
+
+    private func historyRow(_ path: String, entry: PlayerModel.PlaybackPosition) -> some View {
+        let current = model.currentURL?.standardizedFileURL.path == path
+        let status = current ? L("当前文件") : entry.seconds > 0
+            ? L("续播位置") + " " + PlayerModel.time(entry.seconds) : L("从头播放")
+        let name = URL(fileURLWithPath: path).lastPathComponent
+        return HStack(spacing: 8) {
+            Button { model.openHistoryEntry(path) } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(name).fontWeight(.semibold).lineLimit(1)
+                    Text(entry.savedAt.formatted(date: .numeric, time: .shortened) + " · " + status)
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(path)
+            Button { model.removeHistoryEntry(path) } label: {
+                Image(systemName: "xmark").font(.caption)
+            }
+            .buttonStyle(.borderless)
+            .help(L("移除此记录"))
+            .accessibilityLabel(L("移除此记录"))
+        }
+        .padding(8)
+        .background(current ? Color.accentColor.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 6))
     }
 }

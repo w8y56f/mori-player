@@ -44,7 +44,8 @@ final class PlayerModel: ObservableObject {
     @Published var duration = 0.0
     @Published var isPlaying = false
     @Published var isLoading = false
-    @Published var speed: Float = 1
+    static let playbackSpeeds = (1...16).map { Float($0) / 4 }
+    @Published private(set) var speed: Float = 1
     @Published private(set) var isSpeedVisible = false
     enum PlaybackHint: String {
         case play = "开始播放"
@@ -64,10 +65,15 @@ final class PlayerModel: ObservableObject {
         scheduleControlsHide()
     }
     private var isInteractingWithControls = false
+    private var lastAudibleVolume = VolumePreferences.defaultVolume
+    var volumePercent: Int { Int((volume * 100).rounded()) }
+    var muteActionTitle: String { L(volume == 0 ? "取消静音" : "静音") }
+
     @Published var volume: Double = 0.7 {
         didSet {
             let bounded = volume.isFinite ? min(max(volume, 0), 1) : VolumePreferences.defaultVolume
             if volume != bounded { volume = bounded }
+            if bounded > 0 { lastAudibleVolume = bounded }
             player.audio?.volume = Int32((bounded * 100).rounded())
             if bounded != oldValue { showVolumeHint(bounded) }
             if bounded != oldValue, InitialVolumeMode.read(from: preferences) == .remember {
@@ -99,30 +105,43 @@ final class PlayerModel: ObservableObject {
     private(set) var currentURL: URL?
     private var currentFileMetadata: URLResourceValues?
     private var lastPositionSave = Date.distantPast
-    private var positions: [String: PlaybackPosition]
+    private var didRecordCurrentMedia = false
 
-    private struct PlaybackPosition: Codable {
+    static let historyKey = "playbackPositions.v1"
+    static let recordHistoryKey = "rememberPlaybackPosition"
+
+    struct PlaybackPosition: Codable {
         let seconds: Double
         let duration: Double
         let fileSize: Int?
         let modifiedAt: Date?
         let savedAt: Date
+        let bookmark: Data?
     }
 
-    private var remembersPlaybackPosition: Bool {
-        preferences.object(forKey: "rememberPlaybackPosition") as? Bool ?? true
+    static func readHistory(_ data: Data?) -> [String: PlaybackPosition] {
+        guard let data else { return [:] }
+        return (try? JSONDecoder().decode([String: PlaybackPosition].self, from: data)) ?? [:]
+    }
+
+    static func clearHistory(in preferences: UserDefaults = .standard) {
+        preferences.removeObject(forKey: historyKey)
+    }
+
+    static func disableHistory(in preferences: UserDefaults = .standard) {
+        preferences.set(false, forKey: recordHistoryKey)
+        clearHistory(in: preferences)
+    }
+
+    private var recordsHistory: Bool {
+        preferences.object(forKey: Self.recordHistoryKey) as? Bool ?? true
     }
 
     init(preferences: UserDefaults = .standard) {
         self.preferences = preferences
         subtitles = SubtitleController(player: player, preferences: preferences)
-        if let data = preferences.data(forKey: "playbackPositions.v1"),
-           let records = try? JSONDecoder().decode([String: PlaybackPosition].self, from: data) {
-            positions = records
-        } else {
-            positions = [:]
-        }
         volume = VolumePreferences.initialVolume(in: preferences)
+        if volume > 0 { lastAudibleVolume = volume }
         player.audio?.volume = Int32((volume * 100).rounded())
         polling = Task { [weak self] in
             while !Task.isCancelled {
@@ -153,6 +172,8 @@ final class PlayerModel: ObservableObject {
         hidePlaybackHint()
         loading?.cancel()
         pendingResume = true
+        didRecordCurrentMedia = !recordsHistory
+        lastPositionSave = .distantPast
         videoPresentation = nil
         initialVideoPixelLimit = nil
         player.pause()
@@ -176,9 +197,14 @@ final class PlayerModel: ObservableObject {
         metadataURL.removeAllCachedResourceValues()
         currentFileMetadata = try? metadataURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         subtitles.reset(video: url)
-        player.media = VLCMedia(url: url)
-        player.media?.addOption(":sub-autodetect-file=0")
-        player.media?.addOption(":subsdec-encoding=UTF-8")
+        let media = VLCMedia(url: url)
+        if url.isFileURL {
+            // A shorter input buffer reduces audio resync gaps when changing rate.
+            media.addOption(":file-caching=80")
+        }
+        media.addOption(":sub-autodetect-file=0")
+        media.addOption(":subsdec-encoding=UTF-8")
+        player.media = media
         player.play()
         player.rate = speed
     }
@@ -224,9 +250,8 @@ final class PlayerModel: ObservableObject {
     }
 
     private func savedPosition(for url: URL, duration: Double) -> Double {
-        positions = readPositions()
-        guard remembersPlaybackPosition,
-              let record = positions[url.standardizedFileURL.path],
+        guard recordsHistory,
+              let record = readPositions()[url.standardizedFileURL.path],
               record.seconds.isFinite, record.seconds > 0,
               record.seconds < duration - 0.5,
               abs(record.duration - duration) < 1 else { return 0 }
@@ -238,30 +263,61 @@ final class PlayerModel: ObservableObject {
     /// UserDefaults is persisted in the app's Preferences directory, not a cache.
     /// Save on transitions and every five seconds, bounding the history to 200 files.
     func savePlaybackPosition() {
-        guard remembersPlaybackPosition, canPlay, let url = currentURL else { return }
-        let seconds = elapsed
-        guard seconds.isFinite, duration.isFinite, duration > 0 else { return }
-        positions = readPositions()
+        guard recordsHistory, canPlay, let url = currentURL else { return }
+        guard elapsed.isFinite, duration.isFinite, duration > 0, !pendingResume else { return }
+        lastPositionSave = Date()
+        var positions = readPositions()
         let key = url.standardizedFileURL.path
-        if seconds <= 0.1 || seconds >= duration - 0.5 {
-            positions.removeValue(forKey: key)
-        } else {
-            positions[key] = PlaybackPosition(seconds: seconds, duration: duration,
-                fileSize: currentFileMetadata?.fileSize, modifiedAt: currentFileMetadata?.contentModificationDate, savedAt: Date())
-        }
+        let existing = positions[key]
+        // A deleted entry stays deleted until the file is opened again.
+        guard !didRecordCurrentMedia || existing != nil else { return }
+        let seconds = elapsed <= 0.1 || elapsed >= duration - 0.5 ? 0 : elapsed
+        let bookmark = existing?.bookmark ?? (didRecordCurrentMedia ? nil : try? url.bookmarkData(
+            options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+            includingResourceValuesForKeys: nil, relativeTo: nil))
+        positions[key] = PlaybackPosition(seconds: seconds, duration: duration,
+            fileSize: currentFileMetadata?.fileSize, modifiedAt: currentFileMetadata?.contentModificationDate,
+            savedAt: didRecordCurrentMedia ? existing?.savedAt ?? Date() : Date(), bookmark: bookmark)
+        didRecordCurrentMedia = true
         if positions.count > 200 {
             positions = Dictionary(uniqueKeysWithValues: positions.sorted { $0.value.savedAt > $1.value.savedAt }.prefix(200).map { ($0.key, $0.value) })
         }
-        if let data = try? JSONEncoder().encode(positions) {
-            preferences.set(data, forKey: "playbackPositions.v1")
+        writePositions(positions)
+    }
+
+    func removeHistoryEntry(_ path: String) {
+        var positions = readPositions()
+        positions.removeValue(forKey: path)
+        writePositions(positions)
+    }
+
+    func openHistoryEntry(_ path: String) {
+        guard recordsHistory, let entry = readPositions()[path] else { return }
+        let fileURL = URL(fileURLWithPath: path)
+        var stale = false
+        let bookmarkedURL = entry.bookmark.flatMap {
+            try? URL(resolvingBookmarkData: $0, options: [.withSecurityScope, .withoutUI],
+                     relativeTo: nil, bookmarkDataIsStale: &stale)
         }
-        lastPositionSave = Date()
+        let url = bookmarkedURL ?? fileURL
+        guard currentURL?.standardizedFileURL.path != url.standardizedFileURL.path else { return }
+        let hasAccess = url.startAccessingSecurityScopedResource()
+        defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+        guard FileManager.default.isReadableFile(atPath: url.path) else {
+            errorMessage = L("无法打开此历史文件，请确认文件仍可访问。")
+            return
+        }
+        open(url)
     }
 
     private func readPositions() -> [String: PlaybackPosition] {
-        guard let data = preferences.data(forKey: "playbackPositions.v1"),
-              let records = try? JSONDecoder().decode([String: PlaybackPosition].self, from: data) else { return [:] }
-        return records
+        Self.readHistory(preferences.data(forKey: Self.historyKey))
+    }
+
+    private func writePositions(_ positions: [String: PlaybackPosition]) {
+        if let data = try? JSONEncoder().encode(positions) {
+            preferences.set(data, forKey: Self.historyKey)
+        }
     }
 
     private func showPlaybackHint(_ hint: PlaybackHint) {
@@ -300,6 +356,10 @@ final class PlayerModel: ObservableObject {
         scopedURL = nil
     }
 
+    func toggleMute() {
+        volume = volume == 0 ? lastAudibleVolume : 0
+    }
+
     func changeVolume(by delta: Double) { volume = min(max(volume + delta, 0), 1) }
 
     private func showVolumeHint(_ value: Double) {
@@ -315,9 +375,15 @@ final class PlayerModel: ObservableObject {
     }
 
     func changeSpeed(by delta: Float) {
-        speed = min(max(speed + delta, 0.25), 4)
-        if isPlaying { player.play()
-            player.rate = speed }
+        setSpeed(speed + delta)
+    }
+
+    func setSpeed(_ requestedSpeed: Float) {
+        let newSpeed = min(max(requestedSpeed, 0.25), 4)
+        if newSpeed != speed {
+            speed = newSpeed
+            if isPlaying { player.rate = newSpeed }
+        }
         speedHintTask?.cancel()
         isSpeedVisible = true
         speedHintTask = Task { [weak self] in
@@ -365,7 +431,7 @@ final class PlayerModel: ObservableObject {
         controlsHideTask = nil
         guard isFullScreen, !isHoveringControls, !isInteractingWithControls, !subtitleMenuVisible else { return }
         controlsHideTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
             guard let self, self.isFullScreen,
                   !self.isHoveringControls, !self.isInteractingWithControls, !self.subtitleMenuVisible else { return }
             self.areControlsVisible = false
@@ -409,10 +475,10 @@ final class PlayerModel: ObservableObject {
             player.rate = speed
             showPlaybackHint(.play)
         }
-        if pendingResume && duration > 0 && player.isSeekable, let url = currentURL {
+        if pendingResume && !isLoading && duration > 0, let url = currentURL {
             pendingResume = false
             let position = savedPosition(for: url, duration: duration)
-            if position > 0 { seek(to: position) }
+            if player.isSeekable && position > 0 { seek(to: position) }
         }
         let size = player.videoSize
         if videoPresentation == nil && size.width > 0 && size.height > 0 {
@@ -422,9 +488,16 @@ final class PlayerModel: ObservableObject {
         if isSeeking && (abs(current - elapsed) < 0.5 || (isPlaying && Date().timeIntervalSince(seekRequestedAt) > 3)) {
             isSeeking = false
         }
-        if current.isFinite && !isSeeking { elapsed = min(max(current, 0), max(duration, current)) }
-        if player.state == .ended {
-            elapsed = duration
+        if current.isFinite && !isSeeking && (isPlaying || elapsed < duration) {
+            elapsed = min(max(current, 0), max(duration, current))
+        }
+        let state = player.state
+        if state == .ended || (!isLoading && isPlaying && (state == .paused || state == .stopped)) {
+            // VLCKit can leave the player paused on the last frame at EOF.
+            if state == .ended || (duration > 0 && elapsed >= duration - 1) {
+                elapsed = duration
+                isSeeking = false
+            }
             isPlaying = false
             hidePlaybackHint()
         }

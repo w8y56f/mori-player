@@ -7,7 +7,8 @@ struct SettingsView: View {
     @AppStorage("appLanguage") private var appLanguage = "system"
     @AppStorage("autoLoadSubtitles") private var autoLoadSubtitles = true
     @AppStorage("activateOnFirstClick") private var activateOnFirstClick = false
-    @AppStorage("rememberPlaybackPosition") private var rememberPlaybackPosition = true
+    @AppStorage(PlayerModel.recordHistoryKey) private var recordsHistory = true
+    @State private var confirmsDisableHistory = false
     @AppStorage("reverseVolumeScroll") private var reverseVolumeScroll = PlaybackSurface.defaultReverseVolumeScroll
     @AppStorage("allowMultipleWindows") private var allowMultipleWindows = false
     @AppStorage("quitOnLastPlayerClose") private var quitOnLastPlayerClose = true
@@ -33,6 +34,12 @@ struct SettingsView: View {
         }
         .onChange(of: seekStepSeconds) { _, value in if !(1...60).contains(value) { seekStepSeconds = 5 } }
         .onChange(of: appLanguage) { _, _ in LanguageMenuController.synchronize() }
+        .alert(L("记录播放历史"), isPresented: $confirmsDisableHistory) {
+            Button(L("取消"), role: .cancel) {}
+            Button(L("关闭记录"), role: .destructive) { PlayerModel.disableHistory() }
+        } message: {
+            Text(L("关闭后将清空所有播放历史和已保存的播放位置。确定继续吗？"))
+        }
         .frame(width: 580, height: 620)
         .modifier(PlayerAppearanceModifier(controller: appearanceController))
     }
@@ -56,7 +63,7 @@ struct SettingsView: View {
         autoLoadSubtitles = true
         seekStepSeconds = 5
         milliseconds = PlaybackClickInterval.defaultMilliseconds
-        rememberPlaybackPosition = true
+        recordsHistory = true
         initialVolumeMode = .remember
         fixedInitialVolume = VolumePreferences.defaultVolume
         activateOnFirstClick = false
@@ -102,14 +109,19 @@ struct SettingsView: View {
                         Text(L("秒"))
                     }
                 }
-                HStack {
-                    ForEach([5, 10, 15, 30, 60], id: \.self) { seconds in
-                        let button = Button("\(seconds) " + L("秒")) { seekStepSeconds = seconds }
-                        if seekStepSeconds == seconds {
-                            button.buttonStyle(.borderedProminent)
-                                .accessibilityAddTraits(.isSelected)
-                        } else {
-                            button.buttonStyle(.bordered)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L("快速设置"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        ForEach([5, 10, 15, 30, 60], id: \.self) { seconds in
+                            let button = Button("\(seconds) " + L("秒")) { seekStepSeconds = seconds }
+                            if seekStepSeconds == seconds {
+                                button.buttonStyle(.borderedProminent)
+                                    .accessibilityAddTraits(.isSelected)
+                            } else {
+                                button.buttonStyle(.bordered)
+                            }
                         }
                     }
                 }
@@ -117,9 +129,10 @@ struct SettingsView: View {
                 PlaybackClickSettings(milliseconds: $milliseconds)
                     .id(appLanguage)
 
-                Toggle(L("记住播放位置"), isOn: $rememberPlaybackPosition)
-                Text(L("再次打开同一文件时从上次位置继续。播放结束或点击停止后从头播放。记录保存在应用的持久配置中，关闭此选项后不读取或更新记录。"))
-                    .font(.callout).foregroundStyle(.secondary)
+                Toggle(L("记录播放历史"), isOn: Binding(get: { recordsHistory }, set: { enabled in
+                    if enabled { recordsHistory = true }
+                    else { confirmsDisableHistory = true }
+                }))
             }
             Section(L("初始音量")) {
                 Picker(L("策略"), selection: $initialVolumeMode) {
@@ -149,13 +162,6 @@ struct SettingsView: View {
                     .font(.callout).foregroundStyle(.secondary)
                 Toggle(L("反转滚轮音量方向"), isOn: $reverseVolumeScroll)
                 Text(L("播放或暂停、聚焦或失焦时，均可按住播放区域拖动窗口，不改变播放状态；全屏时不可拖动。"))
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            Section(L("自动隐藏")) {
-                LabeledContent(L("播放 / 暂停提示"), value: L("中央显示 1 秒"))
-                LabeledContent(L("倍速提示"), value: L("调速后显示 1 秒"))
-                LabeledContent(L("全屏控制栏"), value: L("鼠标移动后显示 2 秒"))
-                Text(L("鼠标停在控制栏上或正在操作按钮、滑块时，控制栏保持显示。"))
                     .font(.callout).foregroundStyle(.secondary)
             }
         }

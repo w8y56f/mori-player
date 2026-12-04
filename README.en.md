@@ -1,12 +1,12 @@
 # Mori Player
 
-English | [简体中文](README.md)
+English · [简体中文](README.md) · [Mori Player for Windows](https://github.com/w8y56f/mori-player-win)
 
 A native macOS local media player built with Swift, SwiftUI, AppKit and embedded VLCKit. Mori means “forest”; the green icon combines trees with a play symbol, matching the minimal interface.
 
 <img src="MoriPlayer/Resources/Assets.xcassets/AppMark.imageset/AppMark.png" width="128" alt="Mori Player forest and play icon" />
 
-Current version: **0.9.0**. Minimum system version: **macOS 14.0**.
+Current version: **1.1.0**. Minimum system version: **macOS 14.0**.
 
 ## Features
 
@@ -107,7 +107,7 @@ The project currently uses local ad hoc signing. Configure developer signing, no
 
 ## Version and persistence
 
-An About example is `0.9.0 (abc1234 - dirty)`. The parentheses contain the build-time short Git commit ID; `dirty` denotes uncommitted changes. Rebuild after a clean commit to display `0.9.0 (abc1234)`. Unavailable Git metadata appears as `unknown`.
+An About example is `1.1.0 (abc1234 - dirty)`. The parentheses contain the build-time short Git commit ID; `dirty` denotes uncommitted changes. Rebuild after a clean commit to display `1.1.0 (abc1234)`. Unavailable Git metadata appears as `unknown`.
 
 The build script generates and embeds `BuildMetadata.json` without rewriting tracked source. Git is not required at runtime. A commit requires a new build to update the displayed identity; an already running process keeps its original metadata.
 

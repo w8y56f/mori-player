@@ -151,7 +151,7 @@ final class SubtitleController: ObservableObject {
         do {
             let files = try FileManager.default.contentsOfDirectory(at: video.deletingLastPathComponent(), includingPropertiesForKeys: nil)
             candidates = SubtitleFiles.candidates(video: video, files: files).map { SubtitleCandidate(url: $0) }
-            needsFolderAccess = false
+            needsFolderAccess = candidates.first.map { !FileManager.default.isReadableFile(atPath: $0.url.path) } ?? false
         } catch { needsFolderAccess = true }
     }
     func refresh() {
@@ -175,7 +175,8 @@ final class SubtitleController: ObservableObject {
         if let request = deferred { deferred = nil; load(request.url, origin: request.origin, reload: request.reload); return }
         if automaticPending {
             automaticPending = false
-            if !manualChoice, preferences.object(forKey: "autoLoadSubtitles") as? Bool ?? true, let first = candidates.first {
+            if !manualChoice, !needsFolderAccess,
+               preferences.object(forKey: "autoLoadSubtitles") as? Bool ?? true, let first = candidates.first {
                 load(first.url, origin: .automatic)
             }
         }
@@ -263,17 +264,42 @@ final class SubtitleController: ObservableObject {
     func authorizeFolder() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false; panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
         panel.directoryURL = video?.deletingLastPathComponent()
         panel.message = L("选择字幕所在文件夹，允许播放器读取字幕及配套文件。")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         retainAccess(url)
+        discover()
+        automaticPending = !manualChoice
         do {
             let bookmark = try url.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: nil, relativeTo: nil)
             var bookmarks = preferences.dictionary(forKey: "subtitleFolderBookmarks") as? [String: Data] ?? [:]
             bookmarks[url.standardizedFileURL.path] = bookmark
             preferences.set(bookmarks, forKey: "subtitleFolderBookmarks")
-            discover(); automaticPending = !manualChoice
         } catch { message = error.localizedDescription }
+    }
+}
+
+struct SubtitleFolderAccessPrompt: View {
+    @AppStorage("autoLoadSubtitles") private var autoLoad = true
+    @ObservedObject var subtitles: SubtitleController
+    @State private var dismissed = false
+
+    var body: some View {
+        if autoLoad && subtitles.needsFolderAccess && !dismissed {
+            HStack(spacing: 10) {
+                Text(L("自动查找需要访问视频所在文件夹。"))
+                    .font(.callout)
+                Button(L("允许访问字幕所在文件夹…")) { subtitles.authorizeFolder() }
+                Button { dismissed = true } label: {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(L("忽略字幕文件夹提示"))
+            }
+            .padding(10)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        }
     }
 }
 
