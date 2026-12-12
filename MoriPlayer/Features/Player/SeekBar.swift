@@ -5,11 +5,11 @@ import SwiftUI
 struct SeekBar: View {
     @AppStorage("seekStepSeconds") private var seekStepSeconds = 5
     @AppStorage("appLanguage") private var appLanguage = "system"
-    @Environment(\.controlActiveState) private var controlActiveState
     let value: Double
     let duration: Double
     let isEnabled: Bool
     let isPlaying: Bool
+    let isWindowFocused: Bool
     let onPreview: (Double?) -> Void
     let onSeek: (Double) -> Void
     let onEditingChanged: (Bool) -> Void
@@ -27,7 +27,7 @@ struct SeekBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(0.18))
                     .frame(height: 4).padding(.horizontal, SeekBarGeometry.inset)
-                Capsule().fill(controlActiveState == .key ? Color.accentColor : Color(nsColor: .secondaryLabelColor))
+                Capsule().fill(isWindowFocused ? Color.accentColor : Color(nsColor: .secondaryLabelColor))
                     .frame(width: max(0, x - SeekBarGeometry.inset), height: 4)
                     .offset(x: SeekBarGeometry.inset)
                 Image(systemName: isPlaying ? "play.fill" : "pause.fill")
@@ -96,7 +96,7 @@ struct SeekBar: View {
         }
         .frame(minWidth: 62, minHeight: 28, maxHeight: 28)
         .opacity(isEnabled ? 1 : 0.4)
-        .animation(.easeOut(duration: 0.15), value: controlActiveState)
+        .animation(.easeOut(duration: 0.15), value: isWindowFocused)
         .allowsHitTesting(isEnabled)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L("播放进度"))

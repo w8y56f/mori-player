@@ -3,11 +3,10 @@ import SwiftUI
 struct PlayerWindowView: View {
     @AppStorage("seekStepSeconds") private var seekStepSeconds = 5
     @Environment(\.locale) private var locale
-    @Environment(\.openSettings) private var openSettings
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.controlActiveState) private var controlActiveState
     @ObservedObject var model: PlayerModel
     let onOpenFile: () -> Void
+    let onOpenSettings: () -> Void
     @State private var scrubbing = false
     @State private var scrubTime = 0.0
 
@@ -80,7 +79,7 @@ struct PlayerWindowView: View {
     private var videoArea: some View {
         ZStack {
             Color(nsColor: .textBackgroundColor)
-            PlayerSurface(model: model, onOpenSettings: { openSettings() })
+            PlayerSurface(model: model, onOpenSettings: onOpenSettings)
             if !model.canPlay && !model.isLoading {
                 VStack(spacing: 18) {
                     Image("AppMark")
@@ -130,10 +129,10 @@ struct PlayerWindowView: View {
             ? (model.isWindowFocused ? PlaybackControlButtonStyle.selectedGreen : Color.secondary.opacity(0.18))
             : nil
 
-        return HStack(spacing: 14) {
+        return HStack(spacing: model.duration >= 3600 ? 6 : 8) {
             HStack(spacing: 4) {
                 skipButton(forward: false)
-                control(model.isPlaying ? "pause.fill" : "play.fill", L("播放 / 暂停（空格）"), prominent: true) { model.togglePlayback() }
+                control(model.isPlaying ? "pause.fill" : "play.fill", L(model.hasReachedEnd ? "重新播放（空格）" : "播放 / 暂停（空格）"), prominent: true) { model.togglePlayback() }
                 skipButton(forward: true)
                 control("stop.fill", L("停止并回到开头")) { model.stop() }
             }
@@ -147,78 +146,87 @@ struct PlayerWindowView: View {
             .toggleStyle(PinToggleStyle(isWindowFocused: model.isWindowFocused))
             .help(model.isPinned ? L("取消窗口置顶") : L("窗口置顶"))
             .accessibilityLabel(L("窗口置顶"))
-            Text("\(PlayerModel.time(scrubbing ? scrubTime : model.elapsed)) / \(PlayerModel.time(model.duration))")
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(model.canPlay ? focusAwareControlColor : Color(nsColor: .disabledControlTextColor)).fixedSize()
-            SeekBar(value: model.elapsed, duration: model.duration, isEnabled: model.canPlay, isPlaying: model.isPlaying,
-                onPreview: { target in
-                    scrubbing = target != nil
-                    if let target { scrubTime = target }
-                }, onSeek: model.seek(to:), onEditingChanged: model.setControlsInteracting)
-            .anchorPreference(key: SeekBounds.self, value: .bounds) { $0 }
-            Text("−\(PlayerModel.time(max(0, model.duration - (scrubbing ? scrubTime : model.elapsed))))")
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(model.canPlay ? focusAwareControlColor : Color(nsColor: .disabledControlTextColor)).fixedSize()
-            speedMenu
-            Button {
-                if !showsWaveform { requestedMedia = model.currentMediaID }
-                showsWaveform.toggle()
-            } label: {
-                Image(systemName: "waveform")
-                    .foregroundStyle(showsWaveform && model.isWindowFocused ? Color.white : focusAwareControlColor)
-                    .frame(width: 29, height: 28)
-            }
-            .buttonStyle(PlaybackControlButtonStyle(selectedTint: waveformTint, showsRestingBackground: false))
-            .disabled(!model.canPlay)
-            .help(L("音频波形")).accessibilityLabel(L("音频波形"))
-            .accessibilityAddTraits(showsWaveform ? [.isSelected] : [])
-            SubtitleButton(subtitles: model.subtitles, enabled: model.canPlay, interaction: model.setSubtitleMenuVisible)
-                .foregroundStyle(controlActiveState == .key ? Color.primary : Color.secondary)
-            HStack(spacing: 7) {
-                Button(action: model.toggleMute) {
-                    Image(systemName: model.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .font(.system(size: 12)).foregroundStyle(focusAwareControlColor)
-                        .frame(width: 24, height: 28)
-                }
-                .buttonStyle(PlaybackControlButtonStyle(showsRestingBackground: false))
-                .help(model.muteActionTitle)
-                .accessibilityLabel(model.muteActionTitle)
-                Slider(value: $model.volume, in: 0...1, onEditingChanged: model.setControlsInteracting)
-                    .tint(controlActiveState == .key ? Color.accentColor : Color(nsColor: .secondaryLabelColor))
-                    .frame(width: 85).accessibilityLabel(L("音量"))
-                    .help(L("音量") + " \(model.volumePercent)%" + L("（↑ / ↓）"))
-                Text("\(model.volumePercent)%")
+            HStack(spacing: 6) {
+                Text("\(PlayerModel.time(scrubbing ? scrubTime : model.elapsed)) / \(PlayerModel.time(model.duration))")
                     .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(focusAwareControlColor)
-                    .frame(width: 32, alignment: .trailing)
-                    .accessibilityHidden(true)
+                    .foregroundStyle(model.canPlay ? focusAwareControlColor : Color(nsColor: .disabledControlTextColor)).fixedSize()
+                SeekBar(value: model.elapsed, duration: model.duration, isEnabled: model.canPlay, isPlaying: model.isPlaying,
+                    isWindowFocused: model.isWindowFocused, onPreview: { target in
+                        scrubbing = target != nil
+                        if let target { scrubTime = target }
+                    }, onSeek: model.seek(to:), onEditingChanged: model.setControlsInteracting)
+                .anchorPreference(key: SeekBounds.self, value: .bounds) { $0 }
+                Text("−\(PlayerModel.time(max(0, model.duration - (scrubbing ? scrubTime : model.elapsed))))")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(model.canPlay ? focusAwareControlColor : Color(nsColor: .disabledControlTextColor)).fixedSize()
             }
-            control("arrow.up.left.and.arrow.down.right", L("切换全屏（⌃⌘F）")) { model.toggleFullScreen() }
-                .buttonStyle(.plain)
-            if recordsHistory {
-                Button { showsHistory.toggle() } label: {
-                    ZStack(alignment: .bottomTrailing) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            ForEach([13.0, 9.0, 5.0], id: \.self) { width in
-                                Capsule().frame(width: width, height: 1.5)
-                            }
-                        }
-                        .frame(width: 17, height: 16, alignment: .topLeading)
-                        Image(systemName: "clock")
-                            .font(.system(size: 9, weight: .semibold))
+            HStack(spacing: 5) {
+                HStack(spacing: 2) {
+                    speedMenu
+                    Button {
+                        if !showsWaveform { requestedMedia = model.currentMediaID }
+                        showsWaveform.toggle()
+                    } label: {
+                        Image(systemName: "waveform")
+                            .foregroundStyle(showsWaveform && model.isWindowFocused ? Color.white : focusAwareControlColor)
+                            .frame(width: 29, height: 28)
                     }
-                    .foregroundStyle(showsHistory && model.isWindowFocused ? Color.white : focusAwareControlColor)
-                    .frame(width: 29, height: 28)
+                    .buttonStyle(PlaybackControlButtonStyle(selectedTint: waveformTint, showsRestingBackground: false))
+                    .disabled(!model.canPlay)
+                    .help(L("音频波形")).accessibilityLabel(L("音频波形"))
+                    .accessibilityAddTraits(showsWaveform ? [.isSelected] : [])
+                    SubtitleButton(subtitles: model.subtitles, enabled: model.canPlay, interaction: model.setSubtitleMenuVisible)
+                        .foregroundStyle(focusAwareControlColor)
                 }
-                .buttonStyle(PlaybackControlButtonStyle(
-                    selectedTint: showsHistory && model.isWindowFocused ? PlaybackControlButtonStyle.selectedGreen : nil,
-                    showsRestingBackground: showsHistory))
-                .help(L("播放历史"))
-                .accessibilityLabel(L("播放历史"))
-                .accessibilityAddTraits(showsHistory ? [.isSelected] : [])
+                HStack(spacing: 2) {
+                    Button(action: model.toggleMute) {
+                        Image(systemName: model.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                            .font(.system(size: 12)).foregroundStyle(focusAwareControlColor)
+                            .frame(width: 24, height: 28)
+                    }
+                    .buttonStyle(PlaybackControlButtonStyle(showsRestingBackground: false))
+                    .help(model.muteActionTitle)
+                    .accessibilityLabel(model.muteActionTitle)
+                    Slider(value: $model.volume, in: 0...1, onEditingChanged: model.setControlsInteracting)
+                        .tint(model.isWindowFocused ? Color.accentColor : Color(nsColor: .secondaryLabelColor))
+                        .frame(width: 85).accessibilityLabel(L("音量"))
+                        .help(L("音量") + " \(model.volumePercent)%" + L("（↑ / ↓）"))
+                    Text("\(model.volumePercent)%")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(focusAwareControlColor)
+                        .frame(width: 32, alignment: .trailing)
+                        .accessibilityHidden(true)
+                }
+                HStack(spacing: 2) {
+                    control("arrow.up.left.and.arrow.down.right", L("切换全屏（⌃⌘F）")) { model.toggleFullScreen() }
+                        .buttonStyle(.plain)
+                    if recordsHistory {
+                        Button { showsHistory.toggle() } label: {
+                            ZStack(alignment: .bottomTrailing) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    ForEach([13.0, 9.0, 5.0], id: \.self) { width in
+                                        Capsule().frame(width: width, height: 1.5)
+                                    }
+                                }
+                                .frame(width: 17, height: 16, alignment: .topLeading)
+                                Image(systemName: "clock")
+                                    .font(.system(size: 9, weight: .semibold))
+                            }
+                            .offset(y: 1.5)
+                            .foregroundStyle(showsHistory && model.isWindowFocused ? Color.white : focusAwareControlColor)
+                            .frame(width: 29, height: 28)
+                        }
+                        .buttonStyle(PlaybackControlButtonStyle(
+                            selectedTint: showsHistory && model.isWindowFocused ? PlaybackControlButtonStyle.selectedGreen : nil,
+                            showsRestingBackground: showsHistory))
+                        .help(L("播放历史"))
+                        .accessibilityLabel(L("播放历史"))
+                        .accessibilityAddTraits(showsHistory ? [.isSelected] : [])
+                    }
+                }
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
+        .padding(.horizontal, 10).padding(.vertical, 12)
         .padding(.bottom, showsWaveform ? 40 : 0)
         .overlayPreferenceValue(SeekBounds.self) { anchor in
             if showsWaveform, let anchor {
@@ -240,7 +248,6 @@ struct PlayerWindowView: View {
                 }
         }
         .overlay(alignment: .top) { (colorScheme == .dark ? Color.white : Color.black).opacity(0.08).frame(height: 1) }
-        .animation(.easeOut(duration: 0.15), value: controlActiveState)
         .animation(.easeOut(duration: 0.15), value: model.isWindowFocused)
         .contentShape(Rectangle())
         .onHover(perform: model.setControlsHovered)
@@ -289,7 +296,7 @@ struct PlayerWindowView: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: prominent ? 18 : 14, weight: .medium))
-                .foregroundStyle(controlActiveState == .key ? Color.primary : Color.secondary)
+                .foregroundStyle(focusAwareControlColor)
                 .frame(width: 29, height: 28)
                 .contentShape(Rectangle())
         }

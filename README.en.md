@@ -6,7 +6,7 @@ A native macOS local media player built with Swift, SwiftUI, AppKit and embedded
 
 <img src="MoriPlayer/Resources/Assets.xcassets/AppMark.imageset/AppMark.png" width="128" alt="Mori Player forest and play icon" />
 
-Current version: **1.1.0**. Minimum system version: **macOS 14.0**.
+Current version: **1.2.0**. Minimum system version: **macOS 14.0**.
 
 ## Features
 
@@ -107,7 +107,7 @@ The project currently uses local ad hoc signing. Configure developer signing, no
 
 ## Version and persistence
 
-An About example is `1.1.0 (abc1234 - dirty)`. The parentheses contain the build-time short Git commit ID; `dirty` denotes uncommitted changes. Rebuild after a clean commit to display `1.1.0 (abc1234)`. Unavailable Git metadata appears as `unknown`.
+An About example is `1.2.0 (abc1234 - dirty)`. The parentheses contain the build-time short Git commit ID; `dirty` denotes uncommitted changes. Rebuild after a clean commit to display `1.2.0 (abc1234)`. Unavailable Git metadata appears as `unknown`.
 
 The build script generates and embeds `BuildMetadata.json` without rewriting tracked source. Git is not required at runtime. A commit requires a new build to update the displayed identity; an already running process keeps its original metadata.
 

@@ -86,6 +86,22 @@ final class SubtitleController: ObservableObject {
     private var trackSources: [Int32: URL] = [:]
     private var pendingKey: String?
     private var queuedScale: URL?
+    private var restartTrack: Int32?
+
+    func prepareForPlaybackRestart() {
+        if let source = trackSources[selected] {
+            if deferred == nil { deferred = (source, .appearance, false) }
+        } else {
+            restartTrack = selected
+        }
+        scaledTracks.removeAll()
+        loaded.removeAll()
+        trackSources.removeAll()
+        tracks = []
+        pending = nil
+        pendingKey = nil
+        awaitingFeedback = nil
+    }
     var visibleTracks: [(id: Int32, name: String)] {
         tracks.filter { track in
             guard let source = trackSources[track.id] else { return true }
@@ -127,7 +143,7 @@ final class SubtitleController: ObservableObject {
         scaledTracks = [:]; trackSources = [:]; pendingKey = nil; queuedScale = nil
         scopes = []; temporary = []; loaded = [:]; pending = nil; lastExternal = nil
         candidates = []; tracks = []; selected = -1; message = nil; needsFolderAccess = false
-        generation = UUID(); deferred = nil
+        generation = UUID(); deferred = nil; restartTrack = nil
         self.video = video; manualChoice = false; automaticPending = video != nil; encoding = "自动"
         guard let video else { return }
         let key = video.deletingLastPathComponent().standardizedFileURL.path
@@ -169,6 +185,10 @@ final class SubtitleController: ObservableObject {
         if pending == nil, let source = queuedScale {
             queuedScale = nil; load(source, origin: .appearance, reload: true)
         }
+        if let id = restartTrack, player.isPlaying, id == -1 || ids.contains(id) {
+            restartTrack = nil
+            player.currentVideoSubTitleIndex = id
+        }
         if selected != player.currentVideoSubTitleIndex { selected = player.currentVideoSubTitleIndex }
         confirmFeedback()
         guard video != nil, player.isPlaying || player.state == .paused else { return }
@@ -182,6 +202,7 @@ final class SubtitleController: ObservableObject {
         }
     }
     func select(_ id: Int32) {
+        restartTrack = nil
         requestID = UUID(); awaitingFeedback = nil; deferred = nil
         manualChoice = true; queuedScale = nil; pending = nil; pendingKey = nil
         if let source = trackSources[id] { loaded[source] = id }

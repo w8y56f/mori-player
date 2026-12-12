@@ -16,7 +16,7 @@ final class PlayerModel: ObservableObject {
         volumeHintTask?.cancel(); volumeHint = nil
     }
     func skip(forward: Bool) {
-        guard canPlay, player.isSeekable else { return }
+        guard canPlay, player.isSeekable || needsPlaybackRestart else { return }
         let delta = Double(seekStep) * (forward ? 1 : -1)
         let target = min(max(elapsed + delta, 0), duration)
         guard abs(target - elapsed) > 0.01 else { return }
@@ -43,6 +43,10 @@ final class PlayerModel: ObservableObject {
     @Published var elapsed = 0.0
     @Published var duration = 0.0
     @Published var isPlaying = false
+    @Published private(set) var hasReachedEnd = false
+    var playbackActionTitle: String { L(hasReachedEnd ? "重新播放" : isPlaying ? "暂停" : "播放") }
+    private var needsPlaybackRestart = false
+    private var restartPosition: Double?
     @Published var isLoading = false
     static let playbackSpeeds = (1...16).map { Float($0) / 4 }
     @Published private(set) var speed: Float = 1
@@ -189,6 +193,9 @@ final class PlayerModel: ObservableObject {
         elapsed = 0
         duration = 0
         isPlaying = false
+        hasReachedEnd = false
+        needsPlaybackRestart = false
+        restartPosition = nil
         isLoading = true
         fileName = url.lastPathComponent
         errorMessage = nil
@@ -197,6 +204,12 @@ final class PlayerModel: ObservableObject {
         metadataURL.removeAllCachedResourceValues()
         currentFileMetadata = try? metadataURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         subtitles.reset(video: url)
+        player.media = makeMedia(for: url)
+        player.play()
+        player.rate = speed
+    }
+
+    private func makeMedia(for url: URL) -> VLCMedia {
         let media = VLCMedia(url: url)
         if url.isFileURL {
             // A shorter input buffer reduces audio resync gaps when changing rate.
@@ -204,32 +217,47 @@ final class PlayerModel: ObservableObject {
         }
         media.addOption(":sub-autodetect-file=0")
         media.addOption(":subsdec-encoding=UTF-8")
-        player.media = media
-        player.play()
-        player.rate = speed
+        return media
     }
 
     func togglePlayback() {
         guard canPlay else { return }
+        updatePlaybackEnd(state: player.state, current: Double(player.time.intValue) / 1000)
         if isPlaying {
             player.pause()
             isPlaying = false
             savePlaybackPosition()
             showPlaybackHint(.pause)
-        } else {
-            if elapsed >= duration - 0.1 { seek(to: 0) }
-            player.play()
-            player.rate = speed
-            isPlaying = true
-            showPlaybackHint(.play)
+            return
         }
+
+        let replaying = hasReachedEnd
+        let target = replaying ? 0 : elapsed
+        hasReachedEnd = false
+        if needsPlaybackRestart, let url = currentURL {
+            needsPlaybackRestart = false
+            restartPosition = target
+            elapsed = target
+            isLoading = true
+            player.stop()
+            player.media = makeMedia(for: url)
+            player.play()
+            return
+        }
+
+        if replaying { seek(to: 0) }
+        player.play()
+        player.rate = speed
+        isPlaying = true
+        showPlaybackHint(.play)
     }
 
     func stop() {
         clearCentralHints()
         guard canPlay else { return }
+        updatePlaybackEnd(state: player.state, current: Double(player.time.intValue) / 1000)
         hidePlaybackHint()
-        player.pause()
+        if !needsPlaybackRestart { player.pause() }
         isPlaying = false
         seek(to: 0)
         savePlaybackPosition()
@@ -239,7 +267,16 @@ final class PlayerModel: ObservableObject {
 
     func seek(to seconds: Double) {
         guard canPlay else { return }
+        if hasReachedEnd {
+            updatePlaybackEnd(state: player.state, current: Double(player.time.intValue) / 1000)
+        }
         let target = min(max(seconds, 0), duration)
+        if target < duration { hasReachedEnd = false }
+        if needsPlaybackRestart {
+            elapsed = target
+            savePlaybackPosition()
+            return
+        }
         let id = UUID()
         seekID = id
         isSeeking = true
@@ -350,6 +387,9 @@ final class PlayerModel: ObservableObject {
         player.media = nil
         subtitles.reset()
         isPlaying = false
+        hasReachedEnd = false
+        needsPlaybackRestart = false
+        restartPosition = nil
         isLoading = false
         currentURL = nil
         scopedURL?.stopAccessingSecurityScopedResource()
@@ -457,10 +497,39 @@ final class PlayerModel: ObservableObject {
         window.level = isPinned && !window.styleMask.contains(.fullScreen) ? .floating : .normal
     }
 
+    private func updatePlaybackEnd(state: VLCMediaPlayerState, current: Double) {
+        guard !isLoading, !needsPlaybackRestart else { return }
+        let stopped = state == .ended || state == .stopped
+        if hasReachedEnd {
+            if stopped {
+                needsPlaybackRestart = true
+                subtitles.prepareForPlaybackRestart()
+            }
+            return
+        }
+        let atEnd = duration > 0 && !isSeeking && current >= duration
+        // A paused or stopped input can retain the timestamp of the final frame.
+        let stoppedNearEnd = duration > 0 && !isSeeking && !player.isPlaying
+            && (state == .paused || state == .stopped)
+            && max(current, elapsed) >= max(0, duration - 0.5)
+        guard state == .ended || (isPlaying && (atEnd || stoppedNearEnd)) else { return }
+
+        needsPlaybackRestart = stopped || !player.isSeekable
+        if needsPlaybackRestart { subtitles.prepareForPlaybackRestart() }
+        if player.isPlaying { player.pause() }
+        hasReachedEnd = true
+        isPlaying = false
+        isSeeking = false
+        if duration > 0 { elapsed = duration }
+        hidePlaybackHint()
+        savePlaybackPosition()
+    }
+
     private func refresh() {
-        subtitles.refresh()
         guard player.media != nil else { return }
-        if player.state == .error {
+        let state = player.state
+        if state == .error {
+            restartPosition = nil
             isLoading = false
             isPlaying = false
             errorMessage = L("无法打开或解码此媒体文件，请确认文件完整且可读取。")
@@ -468,11 +537,15 @@ final class PlayerModel: ObservableObject {
         }
         let length = Double(player.media?.length.intValue ?? 0) / 1000
         if length > 0 { duration = length }
-        if isLoading && (player.isPlaying || player.state == .paused) {
+        if isLoading && (player.isPlaying || (restartPosition == nil && state == .paused)) {
             isLoading = false
             isPlaying = player.isPlaying
             player.audio?.volume = Int32((volume * 100).rounded())
             player.rate = speed
+            if let target = restartPosition {
+                restartPosition = nil
+                if target > 0 { seek(to: target) }
+            }
             showPlaybackHint(.play)
         }
         if pendingResume && !isLoading && duration > 0, let url = currentURL {
@@ -488,16 +561,14 @@ final class PlayerModel: ObservableObject {
         if isSeeking && (abs(current - elapsed) < 0.5 || (isPlaying && Date().timeIntervalSince(seekRequestedAt) > 3)) {
             isSeeking = false
         }
-        if current.isFinite && !isSeeking && (isPlaying || elapsed < duration) {
+        updatePlaybackEnd(state: state, current: current)
+        guard !needsPlaybackRestart, restartPosition == nil else { return }
+        subtitles.refresh()
+        guard !hasReachedEnd else { return }
+        if current.isFinite && !isSeeking {
             elapsed = min(max(current, 0), max(duration, current))
         }
-        let state = player.state
-        if state == .ended || (!isLoading && isPlaying && (state == .paused || state == .stopped)) {
-            // VLCKit can leave the player paused on the last frame at EOF.
-            if state == .ended || (duration > 0 && elapsed >= duration - 1) {
-                elapsed = duration
-                isSeeking = false
-            }
+        if !isLoading && isPlaying && !player.isPlaying && (state == .paused || state == .stopped) && !isSeeking {
             isPlaying = false
             hidePlaybackHint()
         }

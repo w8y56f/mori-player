@@ -11,6 +11,11 @@ final class PlayerWindowCoordinator: NSObject, ObservableObject {
     @Published private(set) var activePlayer: PlayerModel?
     let appearanceController: AppearanceController
     private var lastFocusedID: UUID?
+    @Published private(set) var settingsOpen = false
+    private weak var settingsOwner: PlayerWindowController?
+    private var pendingOpens: [[URL]] = []
+    private lazy var settingsWindow = SettingsWindowController(coordinator: self)
+    private var requestSettings: (() -> Void)?
     private let preferences: UserDefaults
     private let presentsWindows: Bool
     private let requestTermination: @MainActor () -> Void
@@ -24,6 +29,8 @@ final class PlayerWindowCoordinator: NSObject, ObservableObject {
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(preferencesChanged),
                                                name: UserDefaults.didChangeNotification, object: preferences)
+        NotificationCenter.default.addObserver(self, selector: #selector(resumePendingOpens),
+                                               name: NSApplication.didBecomeActiveNotification, object: NSApp)
     }
 
     deinit { NotificationCenter.default.removeObserver(self) }
@@ -41,11 +48,12 @@ final class PlayerWindowCoordinator: NSObject, ObservableObject {
     }
 
     func newWindow() {
-        guard allowsMultipleWindows else { return }
+        guard !settingsOpen, allowsMultipleWindows else { return }
         present(makeWindow())
     }
 
     func openFile(from source: PlayerWindowController? = nil) {
+        guard !settingsOpen else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.movie, .video, .audio] + ["avi", "wmv", "rm", "rmvb", "mkv"].compactMap { UTType(filenameExtension: $0) }
         panel.allowsMultipleSelection = false
@@ -57,6 +65,12 @@ final class PlayerWindowCoordinator: NSObject, ObservableObject {
 
     func openURLs(_ urls: [URL], from source: PlayerWindowController? = nil) {
         let files = urls.filter(\.isFileURL)
+        guard !files.isEmpty else { return }
+        if settingsOpen {
+            pendingOpens.append(files)
+            requestSettings?()
+            return
+        }
         let requested = allowsMultipleWindows ? files : Array(files.prefix(1))
         for url in requested {
             let target: PlayerWindowController
@@ -73,8 +87,59 @@ final class PlayerWindowCoordinator: NSObject, ObservableObject {
     }
 
     func didFocus(_ controller: PlayerWindowController) {
+        if settingsOpen {
+            // The Window menu can select a player without delivering a mouse event.
+            DispatchQueue.main.async { [weak self, weak controller] in
+                guard NSApp.isActive, controller?.window?.isKeyWindow == true else { return }
+                self?.requestSettings?()
+            }
+            return
+        }
         lastFocusedID = controller.id
         activePlayer = controller.player
+    }
+
+    func openSettings() {
+        if let requestSettings {
+            requestSettings()
+            return
+        }
+        settingsWindow.show(relativeTo: preferredController?.window)
+    }
+
+    func beginSettings(requestAttention: @escaping () -> Void) {
+        guard !settingsOpen else { return }
+        settingsOwner = preferredController
+        settingsOpen = true
+        requestSettings = requestAttention
+        for controller in controllers {
+            (controller.window as? PlayerWindow)?.blockInput(requestAttention)
+        }
+    }
+
+    func endSettings() {
+        guard settingsOpen else { return }
+        let owner = settingsOwner
+        settingsOwner = nil
+        requestSettings = nil
+        settingsOpen = false
+        for controller in controllers {
+            (controller.window as? PlayerWindow)?.unblockInput()
+        }
+        DispatchQueue.main.async { [weak self, weak owner] in
+            guard let self, !self.settingsOpen, NSApp.isActive, NSApp.modalWindow == nil else { return }
+            let candidates = [owner, self.preferredController].compactMap { $0 } + self.controllers.reversed()
+            let target = candidates.compactMap(\.window).first { $0.isVisible && !$0.isMiniaturized }
+            target?.makeKeyAndOrderFront(nil)
+            self.resumePendingOpens()
+        }
+    }
+
+    @objc private func resumePendingOpens() {
+        guard !settingsOpen, !pendingOpens.isEmpty else { return }
+        let requests = pendingOpens
+        pendingOpens.removeAll()
+        for urls in requests { openURLs(urls) }
     }
 
     func didResignFocus(_ controller: PlayerWindowController) {
@@ -131,6 +196,7 @@ final class PlayerWindowCoordinator: NSObject, ObservableObject {
     private func present(_ controller: PlayerWindowController) {
         // The test harness creates undisplayed windows and never changes desktop focus.
         guard presentsWindows else { return }
+        if let requestSettings { requestSettings(); return }
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
         NSApp.activate()
@@ -142,6 +208,58 @@ final class PlayerWindowCoordinator: NSObject, ObservableObject {
 }
 
 @MainActor
+final class PlayerWindow: NSWindow, PlayerInputBlocking {
+    private var shield: SettingsInputShield?
+    var inputBlocked: Bool { shield != nil }
+
+    func blockInput(_ action: @escaping () -> Void) {
+        guard let contentView, shield == nil else { return }
+        let view = SettingsInputShield(frame: contentView.bounds)
+        view.autoresizingMask = [.width, .height]
+        view.requestAttention = action
+        contentView.addSubview(view, positioned: .above, relativeTo: nil)
+        shield = view
+    }
+
+    func unblockInput() {
+        shield?.removeFromSuperview()
+        shield = nil
+    }
+
+    override func performClose(_ sender: Any?) {
+        if let shield {
+            shield.requestAttention?()
+            return
+        }
+        super.performClose(sender)
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        if let shield {
+            switch event.type {
+            case .keyDown, .keyUp, .scrollWheel, .gesture, .magnify, .rotate, .swipe:
+                return
+            case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+                if !contentLayoutRect.contains(event.locationInWindow) {
+                    shield.requestAttention?()
+                    return
+                }
+            default: break
+            }
+        }
+        super.sendEvent(event)
+    }
+}
+
+// Let AppKit handle activation and first-click delivery before redirecting the click.
+private final class SettingsInputShield: NSView {
+    var requestAttention: (() -> Void)?
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { requestAttention?() }
+    override func rightMouseDown(with event: NSEvent) { requestAttention?() }
+    override func otherMouseDown(with event: NSEvent) { requestAttention?() }
+}
+
 final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     let id = UUID()
     let player: PlayerModel
@@ -159,7 +277,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         self.coordinator = coordinator
         self.preferences = preferences
         player = PlayerModel(preferences: preferences)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1040, height: 650),
+        let window = PlayerWindow(contentRect: NSRect(x: 0, y: 0, width: 1040, height: 650),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
         super.init(window: window)
@@ -174,7 +292,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         let hosting = NSHostingController(rootView: PlayerWindowRoot(
             model: player, appearanceController: coordinator.appearanceController, onOpenFile: { [weak self, weak coordinator] in
                 coordinator?.openFile(from: self)
-            }))
+            }, onOpenSettings: { [weak coordinator] in coordinator?.openSettings() }))
         // The native window owns sizing. The hosting layer must not replace the
         // requested content size with its intrinsic/minimum SwiftUI fitting size.
         hosting.sizingOptions = []
@@ -320,9 +438,10 @@ private struct PlayerWindowRoot: View {
     @ObservedObject var model: PlayerModel
     let appearanceController: AppearanceController
     let onOpenFile: () -> Void
+    let onOpenSettings: () -> Void
 
     var body: some View {
-        PlayerWindowView(model: model, onOpenFile: onOpenFile)
+        PlayerWindowView(model: model, onOpenFile: onOpenFile, onOpenSettings: onOpenSettings)
             .environment(\.locale, Locale(identifier: AppLanguage.resolved(appLanguage)))
             .modifier(PlayerAppearanceModifier(controller: appearanceController))
     }

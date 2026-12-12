@@ -1,6 +1,11 @@
 import SwiftUI
 import VLCKit
 
+@MainActor
+protocol PlayerInputBlocking: AnyObject {
+    var inputBlocked: Bool { get }
+}
+
 struct PlayerSurface: NSViewRepresentable {
     @ObservedObject var model: PlayerModel
     let onOpenSettings: () -> Void
@@ -108,7 +113,11 @@ final class PlaybackSurface: NSView {
         previousAcceptsMouseMovedEvents = window.acceptsMouseMovedEvents
         window.acceptsMouseMovedEvents = true
         model?.setFullScreen(window.styleMask.contains(.fullScreen))
-        model?.setWindowFocused(window.isKeyWindow)
+        syncWindowFocus()
+        NotificationCenter.default.addObserver(self, selector: #selector(applicationBecameActive),
+                                               name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        NotificationCenter.default.addObserver(self, selector: #selector(applicationResignedActive),
+                                               name: NSApplication.didResignActiveNotification, object: NSApp)
         NotificationCenter.default.addObserver(self, selector: #selector(windowBecameKey),
                                                name: NSWindow.didBecomeKeyNotification, object: window)
         NotificationCenter.default.addObserver(self, selector: #selector(windowResignedKey),
@@ -121,6 +130,7 @@ final class PlaybackSurface: NSView {
                                                name: NSWindow.didEnterFullScreenNotification, object: window)
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged]) { [weak self] event in
             guard let self, event.window === self.window else { return event }
+            guard NSApp.modalWindow == nil, (self.window as? PlayerInputBlocking)?.inputBlocked != true else { return event }
             if event.type != .keyDown {
                 if event.type == .mouseMoved || event.type == .leftMouseDragged {
                     self.model?.pointerMoved()
@@ -163,6 +173,21 @@ final class PlaybackSurface: NSView {
         model?.updateWindowLevel()
     }
 
+    private func syncWindowFocus() {
+        model?.setWindowFocused(NSApp.isActive && window != nil && NSApp.keyWindow === window)
+    }
+
+    @objc private func applicationBecameActive() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, NSApp.isActive, NSApp.keyWindow != nil else { return }
+            self.syncWindowFocus()
+        }
+    }
+
+    @objc private func applicationResignedActive() {
+        model?.setWindowFocused(false)
+    }
+
     @objc private func windowBecameKey(_ notification: Notification) {
         model?.setWindowFocused(true)
     }
@@ -180,7 +205,8 @@ final class PlaybackSurface: NSView {
     }
 
     private func droppedURL(from sender: NSDraggingInfo) -> URL? {
-        guard sender.draggingSourceOperationMask.contains(.copy),
+        guard NSApp.modalWindow == nil, (window as? PlayerInputBlocking)?.inputBlocked != true,
+              sender.draggingSourceOperationMask.contains(.copy),
               let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self],
                   options: [.urlReadingFileURLsOnly: true]) as? [URL],
               urls.count == 1, let url = urls.first, !url.hasDirectoryPath else { return nil }
@@ -224,7 +250,7 @@ final class PlaybackSurface: NSView {
         let pin = menu.addItem(withTitle: L("窗口置顶"), action: #selector(togglePinFromMenu), keyEquivalent: "")
         pin.target = self
         pin.state = model.isPinned ? .on : .off
-        let playback = menu.addItem(withTitle: L(model.isPlaying ? "暂停" : "播放"),
+        let playback = menu.addItem(withTitle: model.playbackActionTitle,
                                     action: #selector(togglePlaybackFromMenu), keyEquivalent: "")
         playback.target = self
         playback.isEnabled = model.canPlay
