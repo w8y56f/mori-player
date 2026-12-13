@@ -78,19 +78,22 @@ def require_new_build(run, tools, previous, build, directory):
         raise SystemExit("The appcast already contains this build number or a newer build.")
 
 
-def check_release_build(run, repository, tools, manifest):
-    if sparkle_key(run, tools) != manifest.get("sparkle_key"):
+def verify_package_key(run, tools, manifest):
+    if not manifest.get("sparkle_key"):
+        raise SystemExit("The package has no Sparkle public key. Rebuild with the current packaging script.")
+    if sparkle_key(run, tools) != manifest["sparkle_key"]:
         raise SystemExit("The Keychain signing key differs from the packaged Sparkle public key.")
+
+
+def check_release_build(run, repository, tools, manifest):
+    verify_package_key(run, tools, manifest)
     _, previous = current_feed(run, repository)
     with tempfile.TemporaryDirectory(prefix="mori-appcast-") as directory:
         require_new_build(run, tools, previous, manifest["build"], Path(directory))
 
 
 def publish_feed(run, git, repository, tools, manifest, archive):
-    if not manifest["notarized"] or not manifest.get("sparkle_key"):
-        raise SystemExit("Only notarized Sparkle packages can enter the update feed.")
-    if sparkle_key(run, tools) != manifest["sparkle_key"]:
-        raise SystemExit("The Keychain signing key differs from the packaged Sparkle public key.")
+    verify_package_key(run, tools, manifest)
     tag = manifest["tag"]
     release = json.loads(run("gh", "release", "view", tag, "--repo", repository,
                              "--json", "isDraft,isPrerelease,publishedAt,assets,body"))

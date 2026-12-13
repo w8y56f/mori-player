@@ -6,7 +6,7 @@
 
 <img src="MoriPlayer/Resources/Assets.xcassets/AppMark.imageset/AppMark.png" width="128" alt="Mori Player 森林播放图标" />
 
-当前版本：**1.2.2**。最低系统版本：**macOS 14.0**。
+当前版本：**1.2.3**。最低系统版本：**macOS 14.0**。
 
 ## 功能
 
@@ -107,7 +107,7 @@ open ".build/ReleaseDerivedData/Build/Products/Release/Mori Player.app"
 
 ## 版本与数据
 
-关于页示例：`1.2.2 (abc1234 - dirty)`。括号内为构建时 Git 短 commit ID；存在未提交改动时追加 `dirty`。干净提交后重新构建会显示 `1.2.2 (abc1234)`。Git 不可用时显示 `unknown`。
+关于页示例：`1.2.3 (abc1234 - dirty)`。括号内为构建时 Git 短 commit ID；存在未提交改动时追加 `dirty`。干净提交后重新构建会显示 `1.2.3 (abc1234)`。Git 不可用时显示 `unknown`。
 
 构建脚本生成并打包 `BuildMetadata.json`，不改写源码；运行应用时无需 Git。提交后需要重新构建，正在运行的旧进程不会自动获得新版本信息。
 
@@ -180,7 +180,7 @@ Tests/                       独立 Swift/Python 回归检查
 
 带更新器的正式版在应用菜单提供「检查更新…」。设置中的「自动检查更新」默认开启，间隔 24 小时。发现新版本后，用户确认即可下载、安装并重新打开应用。旧版用户需先手动安装一次带更新器的正式版。
 
-首次准备公证更新时，在构建机完成 Sparkle 初始化：
+首次准备应用内更新时，在构建机完成 Sparkle 初始化：
 
 ```sh
 xcodebuild -project MoriPlayer.xcodeproj -scheme MoriPlayer \
@@ -190,6 +190,6 @@ xcodebuild -project MoriPlayer.xcodeproj -scheme MoriPlayer \
   --account mori-player-release
 ```
 
-保留并安全备份此账户的 Sparkle 私钥，后续版本继续用同一把钥匙。首次正式发布前，确认远程还没有 `updates` 分支，再执行 `git push origin HEAD:refs/heads/updates` 初始化一次。之后 `publish` 会在下载验证公证 DMG 后自动更新该分支的 `appcast.xml`。如果 Release 已上传而 appcast 步骤失败，在原发布提交上运行 `python3 Scripts/Release.py publish-feed` 重试。
+保留并安全备份此账户的 Sparkle 私钥，后续版本继续用同一把钥匙。首次正式发布前，确认远程还没有 `updates` 分支，再执行 `git push origin HEAD:refs/heads/updates` 初始化一次。之后 `publish` 会在下载验证 DMG 后自动更新该分支的 `appcast.xml`。如果 Release 已上传而 appcast 步骤失败，在原发布提交上运行 `python3 Scripts/Release.py publish-feed` 重试，ad hoc 包重试时也需加 `--allow-unnotarized`。
 
-每次正式更新都需递增 Xcode 的 `CURRENT_PROJECT_VERSION`，用户可见版本仍由 `MARKETING_VERSION` 决定。ad hoc 包继续提供 GitHub 发布页入口。Debug 如需验证更新，构建时用 `MORI_UPDATE_FEED_URL` 和 `MORI_UPDATE_PUBLIC_KEY` 指向独立测试源和测试公钥，两个 Debug 包使用同一公钥和递增的构建号。Debug 测试源支持 `http://localhost`，正式源使用 HTTPS。
+每次正式更新都需递增 Xcode 的 `CURRENT_PROJECT_VERSION`，用户可见版本仍由 `MARKETING_VERSION` 决定。ad hoc 包也会启用应用内更新，Sparkle 会验证更新清单和 DMG 的签名；macOS 公证状态不受影响。已经安装仅提供「查看发布版本…」入口的版本需要手动覆盖安装一次。Debug 如需验证更新，构建时用 `MORI_UPDATE_FEED_URL` 和 `MORI_UPDATE_PUBLIC_KEY` 指向独立测试源和测试公钥，两个 Debug 包使用同一公钥和递增的构建号。Debug 测试源支持 `http://localhost`，正式源使用 HTTPS。

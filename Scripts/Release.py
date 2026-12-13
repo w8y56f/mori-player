@@ -98,10 +98,8 @@ def package(args):
         raise SystemExit("This version already has a release. Do not overwrite it.")
     command = ["xcodebuild", "-project", "MoriPlayer.xcodeproj", "-scheme", "MoriPlayer",
                "-configuration", "Release", "-derivedDataPath", str(RELEASE_DERIVED_DATA)]
-    key = None
-    if args.identity:
-        run(*command, "-resolvePackageDependencies", capture=False)
-        key = Appcast.sparkle_key(run, SPARKLE_TOOLS)
+    run(*command, "-resolvePackageDependencies", capture=False)
+    key = Appcast.sparkle_key(run, SPARKLE_TOOLS)
     out = ROOT / ".build/releases" / tag
     if out.exists():
         if not args.replace_existing:
@@ -111,12 +109,11 @@ def package(args):
         out.rename(backup)
         print(f"Previous local package preserved at {backup}", flush=True)
     run("sh", "Scripts/PrepareDependencies.sh", capture=False)
-    command += ["ARCHS=arm64 x86_64", "ONLY_ACTIVE_ARCH=NO", "CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO"]
+    command += ["ARCHS=arm64 x86_64", "ONLY_ACTIVE_ARCH=NO", "CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO",
+                f"MORI_UPDATE_FEED_URL={Appcast.endpoint(REPOSITORY)}", f"MORI_UPDATE_PUBLIC_KEY={key}"]
     if args.identity:
         command += [f"CODE_SIGN_IDENTITY={args.identity}", f"DEVELOPMENT_TEAM={args.team}",
-                    "CODE_SIGN_STYLE=Manual", "OTHER_CODE_SIGN_FLAGS=--timestamp",
-                    f"MORI_UPDATE_FEED_URL={Appcast.endpoint(REPOSITORY)}",
-                    f"MORI_UPDATE_PUBLIC_KEY={key}"]
+                    "CODE_SIGN_STYLE=Manual", "OTHER_CODE_SIGN_FLAGS=--timestamp"]
     run(*command, "build", capture=False)
     app = RELEASE_DERIVED_DATA / "Build/Products/Release/Mori Player.app"
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
@@ -128,9 +125,9 @@ def package(args):
     build = info["CFBundleVersion"]
     if not re.fullmatch(r"[1-9][0-9]*", build):
         raise SystemExit("Sparkle requires an increasing integer build number.")
-    if key:
-        if info["SUPublicEDKey"] != key or info["SUFeedURL"] != Appcast.endpoint(REPOSITORY):
-            raise SystemExit("Packaged Sparkle settings do not match the release configuration.")
+    if info.get("SUPublicEDKey") != key or info.get("SUFeedURL") != Appcast.endpoint(REPOSITORY):
+        raise SystemExit("Packaged Sparkle settings do not match the release configuration.")
+    if args.identity:
         sign_sparkle(app, args.identity)
     run("codesign", "--verify", "--deep", "--strict", str(app), capture=False)
     for binary in ("MacOS/Mori Player", "Frameworks/VLCKit.framework/VLCKit", "Frameworks/Sparkle.framework/Sparkle"):
@@ -169,11 +166,8 @@ def publish(args, feed_only=False):
     digest = hashlib.sha256(dmg.read_bytes()).hexdigest()
     if digest != manifest["sha256"] or (out / "SHA256SUMS.txt").read_text() != f"{digest}  {dmg.name}\n":
         raise SystemExit("Release checksum verification failed.")
-    if not manifest["notarized"]:
-        if feed_only:
-            raise SystemExit("Ad hoc packages cannot enter the Sparkle update feed.")
-        if not args.allow_unnotarized:
-            raise SystemExit("Ad hoc package: explicitly pass --allow-unnotarized to publish.")
+    if not manifest["notarized"] and not args.allow_unnotarized:
+        raise SystemExit("Ad hoc package: explicitly pass --allow-unnotarized to publish.")
     if manifest["notarized"]:
         run("xcrun", "stapler", "validate", str(dmg), capture=False)
         run("codesign", "--verify", "--strict", str(dmg), capture=False)
@@ -185,8 +179,7 @@ def publish(args, feed_only=False):
         raise SystemExit("Provide a nonempty bilingual release notes file.")
     if not manifest["notarized"] and "not notarized" not in notes.read_text().lower():
         raise SystemExit("Unnotarized release notes must state 'not notarized'.")
-    if manifest["notarized"]:
-        Appcast.check_release_build(run, REPOSITORY, SPARKLE_TOOLS, manifest)
+    Appcast.check_release_build(run, REPOSITORY, SPARKLE_TOOLS, manifest)
     tag = manifest["tag"]
     remote_tag = git("ls-remote", "origin", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}")
     if remote_tag:
@@ -198,8 +191,7 @@ def publish(args, feed_only=False):
                "--notes-file", str(notes), "--latest"]
     run(*command, capture=False)
     run("gh", "release", "view", tag, "--repo", REPOSITORY, "--json", "url,tagName,isPrerelease,assets", capture=False)
-    if manifest["notarized"]:
-        Appcast.publish_feed(run, git, REPOSITORY, SPARKLE_TOOLS, manifest, dmg)
+    Appcast.publish_feed(run, git, REPOSITORY, SPARKLE_TOOLS, manifest, dmg)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -211,7 +203,8 @@ if __name__ == "__main__":
     pack.add_argument("--identity")
     pack.add_argument("--team")
     pack.add_argument("--notary-profile")
-    sub.add_parser("publish-feed", help="Retry appcast publication for a previously uploaded release")
+    feed = sub.add_parser("publish-feed", help="Retry appcast publication for a previously uploaded release")
+    feed.add_argument("--allow-unnotarized", action="store_true")
     pub = sub.add_parser("publish")
     pub.add_argument("--notes", type=Path, required=True)
     pub.add_argument("--allow-unnotarized", action="store_true")

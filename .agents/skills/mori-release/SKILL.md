@@ -54,7 +54,7 @@ python3 Scripts/Release.py package \
 
 Do not store certificates, passwords or tokens in the repository. Signing/notarization
 failure stops publication; do not silently fall back to ad hoc. The helper signs and
-notarizes the DMG and staples the accepted ticket. A notarized build also reads
+notarizes the DMG and staples the accepted ticket. Every build produced by the release helper reads
 the public key for the `mori-player-release` Sparkle Keychain account. Initialize
 the key and the GitHub `updates` branch using the README's in-app update setup.
 For every stable update, increment `CURRENT_PROJECT_VERSION` along with the
@@ -88,10 +88,11 @@ creating a GitHub Release at the exact commit and uploading DMG + SHA256SUMS.txt
 After creation, verify GitHub’s latest release points to this tag, the remote tag
 resolves to the source commit, and the release has both
 attachments with expected sizes; download the DMG to an ignored verification directory
-and compare its SHA-256. For notarized packages, the helper also verifies the
+and compare its SHA-256. The helper also verifies the
 remote DMG before publishing the signed `updates/appcast.xml`. If the assets
 were published but the feed step failed, inspect the existing release and retry
-with `python3 Scripts/Release.py publish-feed`. Ad hoc releases skip the feed.
+with `python3 Scripts/Release.py publish-feed`. For ad hoc packages, pass
+`--allow-unnotarized` on the retry as well.
 On partial upload/failure, inspect the existing release before
 retrying. Do not delete/recreate an existing release or use upload clobber implicitly.
 
