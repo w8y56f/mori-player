@@ -4,35 +4,35 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   <channel>
     <title>Mori Player Updates</title>
     <item>
-      <title>Mori Player 1.2.3</title>
-      <pubDate>Sun, 13 Dec 2026 02:40:34 +0000</pubDate>
-      <sparkle:version>4</sparkle:version>
-      <sparkle:shortVersionString>1.2.3</sparkle:shortVersionString>
+      <title>Mori Player 1.2.4</title>
+      <pubDate>Sun, 13 Dec 2026 02:59:39 +0000</pubDate>
+      <sparkle:version>5</sparkle:version>
+      <sparkle:shortVersionString>1.2.4</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <description>&lt;pre style="white-space: pre-wrap"&gt;## 中文
+      <description sparkle:format="plain-text">## 中文
 
-- 首次启用应用内更新。打开「Mori Player → 检查更新…」，发现新版后可在应用内下载、验证签名并确认安装和重启。自动检查默认每 24 小时一次，可在设置中关闭。
-- 从 1.2.2 或更早版本升级时，请先退出旧版，再打开本页的 DMG，将 Mori Player 拖到「应用程序」覆盖安装一次。
-- 包含设置页标签显示修复，以及重启后复用字幕父目录授权的修复。
-- 安装包采用 ad hoc 签名，**未公证**。支持 macOS 14.0 及以上，适用于 Apple Silicon 和 Intel。
-- 版本：v1.2.3。源码提交：80c1444d450de1dee31bb1a1fba9198d9f38a039。可用附带的 SHA256SUMS.txt 校验 DMG。
+- 「关于」新增「自动检查更新」开关和「立即检查」按钮。自动检查默认开启，每 24 小时检查一次。
+- 发现新版本时，可以在弹窗中选择「不再自动检查更新」，以后可在「关于」重新开启。关闭自动检查后，菜单和「立即检查」仍可使用。
+- 已安装 1.2.3 的用户可通过「Mori Player → 检查更新…」升级。也可以退出旧版，打开 DMG，将 Mori Player 拖到「应用程序」覆盖安装。
+- 安装包采用 ad hoc 签名，**未公证**。支持 macOS 14.0 及以上，适用于 Apple Silicon 和 Intel。应用内更新由 Sparkle 验证签名。
+- 版本：v1.2.4。源码提交：c1639db6ac8c1037e91ab37a44bd63ece943fea2。可用附带的 SHA256SUMS.txt 校验 DMG。
 
 [Windows 版 Mori Player 下载](https://github.com/w8y56f/mori-player-win)
 
 ## English
 
-- In-app updates are now available. Choose Mori Player → Check for Updates… to find a new version, download and verify it, and confirm installation and relaunch. Automatic checks default to 24 hours and can be turned off in Settings.
-- To upgrade from 1.2.2 or earlier, quit the old copy, open this release’s DMG, and drag Mori Player to Applications to replace it once.
-- Includes fixes for settings tab visibility and restoring parent-folder access for subtitles after relaunch.
-- The package is ad hoc signed and **not notarized**. Requires macOS 14.0 or later and supports Apple Silicon and Intel.
-- Version: v1.2.3. Source commit: 80c1444d450de1dee31bb1a1fba9198d9f38a039. Use the attached SHA256SUMS.txt to verify the DMG.
+- About now includes an automatic update check toggle and a Check Now button. Automatic checks are enabled by default and run every 24 hours.
+- The update dialog lets you stop automatic checks. You can turn them back on in About. The menu command and Check Now button continue to work with automatic checks off.
+- Users on 1.2.3 can upgrade from Mori Player → Check for Updates…. To install manually, quit the old copy, open the DMG, and drag Mori Player to Applications to replace it.
+- The package is ad hoc signed and **not notarized**. Requires macOS 14.0 or later and supports Apple Silicon and Intel. Sparkle verifies signatures for in-app updates.
+- Version: v1.2.4. Source commit: c1639db6ac8c1037e91ab37a44bd63ece943fea2. Use the attached SHA256SUMS.txt to verify the DMG.
 
 [Download Mori Player for Windows](https://github.com/w8y56f/mori-player-win)
-&lt;/pre&gt;</description>
-      <enclosure url="https://github.com/w8y56f/mori-player/releases/download/v1.2.3/MoriPlayer-1.2.3-macOS-universal.dmg" length="41695487" type="application/octet-stream" sparkle:edSignature="eLy5mH6lvNMeasyEU25njp5JQGEJKB6/LfR1+9ASsP3rKXKPArKAwUWk4YRNs40Y9pPLNvhajBLrywFUc2U4Dw=="></enclosure>
+</description>
+      <enclosure url="https://github.com/w8y56f/mori-player/releases/download/v1.2.4/MoriPlayer-1.2.4-macOS-universal.dmg" length="41705455" type="application/octet-stream" sparkle:edSignature="HwuJ9FxK6iMlK/jWpp1toqKT2QwuJeLG+JF7d1euCSkvSNp4KJobrQtzp09QLh1XlRKe85bixb3l0l0o57QHCQ=="></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 03kd4q58sr1hx9/Td3EiLU9XR+phbyo1Sh0YKGnO3fuPjKBfKU2eg90D24NyTvM0KRDb1ooFQM8JHh/2vFURAg==
-length: 2752
+edSignature: rWZCzLqWcv6pYvJubOo54RIbsPCFPIc+9RjM98smL6cnW/9UKOIdTaAhPE5x41AT2K/HI9pQfAYC6zleVIzlDQ==
+length: 2856
 -->
