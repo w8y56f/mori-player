@@ -19,19 +19,21 @@ struct SettingsView: View {
     @ObservedObject var appearanceController: AppearanceController
 
     var body: some View {
-        TabView(selection: $navigation.selectedTab) {
-            generalPanel
-                .safeAreaInset(edge: .bottom) { restoreFooter(action: restoreGeneralDefaults) }
-                .tabItem { Label(L("通用"), systemImage: "gearshape") }.tag(0)
-            appearancePanel
-                .safeAreaInset(edge: .bottom) { restoreFooter { appearanceController.select(.system) } }
-                .tabItem { Label(L("外观"), systemImage: "circle.lefthalf.filled") }.tag(1)
-            ScrollView {
-                shortcutsPanel
+        VStack(spacing: 0) {
+            Picker(L("设置…"), selection: $navigation.selectedTab) {
+                Text(L("通用")).tag(0)
+                Text(L("外观")).tag(1)
+                Text(L("快捷键与操作")).tag(2)
+                Text(L("关于")).tag(3)
             }
-            .tabItem { Label(L("快捷键与操作"), systemImage: "keyboard") }.tag(2)
-            AboutView()
-                .tabItem { Label(L("关于"), systemImage: "info.circle") }.tag(3)
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            Divider()
+
+            settingsPanel
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onChange(of: seekStepSeconds) { _, value in if !(1...60).contains(value) { seekStepSeconds = 5 } }
         .onChange(of: appLanguage) { _, _ in LanguageMenuController.synchronize() }
@@ -43,6 +45,22 @@ struct SettingsView: View {
         }
         .frame(width: 580, height: 620)
         .modifier(PlayerAppearanceModifier(controller: appearanceController))
+    }
+
+    @ViewBuilder
+    private var settingsPanel: some View {
+        switch navigation.selectedTab {
+        case 1:
+            appearancePanel
+                .safeAreaInset(edge: .bottom) { restoreFooter { appearanceController.select(.system) } }
+        case 2:
+            ScrollView { shortcutsPanel }
+        case 3:
+            AboutView()
+        default:
+            generalPanel
+                .safeAreaInset(edge: .bottom) { restoreFooter(action: restoreGeneralDefaults) }
+        }
     }
 
     private func restoreFooter(action: @escaping () -> Void) -> some View {
