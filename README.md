@@ -6,7 +6,7 @@
 
 <img src="MoriPlayer/Resources/Assets.xcassets/AppMark.imageset/AppMark.png" width="128" alt="Mori Player 森林播放图标" />
 
-当前版本：**1.2.3**。最低系统版本：**macOS 14.0**。
+当前版本：**1.2.4**。最低系统版本：**macOS 14.0**。
 
 ## 功能
 
@@ -107,7 +107,7 @@ open ".build/ReleaseDerivedData/Build/Products/Release/Mori Player.app"
 
 ## 版本与数据
 
-关于页示例：`1.2.3 (abc1234 - dirty)`。括号内为构建时 Git 短 commit ID；存在未提交改动时追加 `dirty`。干净提交后重新构建会显示 `1.2.3 (abc1234)`。Git 不可用时显示 `unknown`。
+关于页示例：`1.2.4 (abc1234 - dirty)`。括号内为构建时 Git 短 commit ID；存在未提交改动时追加 `dirty`。干净提交后重新构建会显示 `1.2.4 (abc1234)`。Git 不可用时显示 `unknown`。
 
 构建脚本生成并打包 `BuildMetadata.json`，不改写源码；运行应用时无需 Git。提交后需要重新构建，正在运行的旧进程不会自动获得新版本信息。
 

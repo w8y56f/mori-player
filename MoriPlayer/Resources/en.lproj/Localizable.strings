@@ -163,5 +163,11 @@
 
 "检查更新…" = "Check for Updates…";
 "查看发布版本…" = "View Releases…";
-"软件更新" = "Software Updates";
 "自动检查更新" = "Automatically check for updates";
+"立即检查" = "Check Now";
+"版本 %@ 可用" = "Version %@ is available";
+"你可以在「关于」中重新开启自动检查更新。" = "You can turn automatic update checks back on in About.";
+"安装更新" = "Install Update";
+"稍后" = "Later";
+"不再自动检查更新" = "Stop checking for updates automatically";
+"跳过此版本" = "Skip This Version";

@@ -3,7 +3,6 @@ import base64
 from datetime import datetime
 from email.utils import format_datetime
 from hashlib import sha256
-from html import escape
 import json
 from pathlib import Path
 import subprocess
@@ -41,7 +40,7 @@ def write_appcast(run, signer, destination, archive, url, version, build, minimu
     XML.SubElement(item, f"{{{NAMESPACE}}}version").text = str(build)
     XML.SubElement(item, f"{{{NAMESPACE}}}shortVersionString").text = version
     XML.SubElement(item, f"{{{NAMESPACE}}}minimumSystemVersion").text = minimum_os
-    XML.SubElement(item, "description").text = f'<pre style="white-space: pre-wrap">{escape(notes)}</pre>'
+    XML.SubElement(item, "description", {f"{{{NAMESPACE}}}format": "plain-text"}).text = notes
     XML.SubElement(item, "enclosure", {
         "url": url,
         "length": str(archive.stat().st_size),

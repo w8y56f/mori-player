@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct AboutView: View {
+    @ObservedObject private var updates = SoftwareUpdates.shared
     @AppStorage("appLanguage") private var appLanguage = "system"
     private let build = AppBuildInfo.read()
 
@@ -15,6 +16,13 @@ struct AboutView: View {
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
+            if updates.isConfigured {
+                Toggle(L("自动检查更新"), isOn: Binding(
+                    get: { updates.checksAutomatically }, set: { updates.setAutomaticChecks($0) }
+                ))
+                Button(L("立即检查"), action: { updates.check() })
+                    .disabled(!updates.canCheck)
+            }
             Text("Powered by Stone Wang")
                 .font(.caption)
                 .foregroundStyle(.secondary)

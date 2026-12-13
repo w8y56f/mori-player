@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @ObservedObject private var updates = SoftwareUpdates.shared
     @ObservedObject private var navigation = SettingsNavigation.shared
     @AppStorage(PlaybackClickInterval.key) private var milliseconds = PlaybackClickInterval.defaultMilliseconds
     @AppStorage("seekStepSeconds") private var seekStepSeconds = 5
@@ -75,7 +74,6 @@ struct SettingsView: View {
     }
 
     private func restoreGeneralDefaults() {
-        if updates.isConfigured { updates.setAutomaticChecks(true) }
         appLanguage = "system"
         initialWindowSizeMode = .smart
         quitOnLastPlayerClose = true
@@ -98,13 +96,6 @@ struct SettingsView: View {
                 }
                 Text(L("语言更改立即生效。系统语言不受支持时使用英文。"))
                     .font(.callout).foregroundStyle(.secondary)
-            }
-            if updates.isConfigured {
-                Section(L("软件更新")) {
-                    Toggle(L("自动检查更新"), isOn: Binding(
-                        get: { updates.checksAutomatically }, set: { updates.setAutomaticChecks($0) }
-                    ))
-                }
             }
             Section(L("窗口")) {
                 Picker(L("播放器初始大小"), selection: $initialWindowSizeMode) {
