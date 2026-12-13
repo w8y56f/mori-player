@@ -146,22 +146,44 @@ final class SubtitleController: ObservableObject {
         generation = UUID(); deferred = nil; restartTrack = nil
         self.video = video; manualChoice = false; automaticPending = video != nil; encoding = "自动"
         guard let video else { return }
-        let key = video.deletingLastPathComponent().standardizedFileURL.path
-        let bookmarks = preferences.dictionary(forKey: "subtitleFolderBookmarks") as? [String: Data] ?? [:]
-        if let data = bookmarks[key] {
-            var stale = false
-            if let url = try? URL(resolvingBookmarkData: data, options: [.withSecurityScope], bookmarkDataIsStale: &stale) {
-                retainAccess(url)
-                if stale, let updated = try? url.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: nil, relativeTo: nil) {
-                    var next = bookmarks; next[key] = updated; preferences.set(next, forKey: "subtitleFolderBookmarks")
-                }
-            }
-        }
+        restoreFolderAccess(for: video.deletingLastPathComponent().standardizedFileURL)
         discover()
     }
-    private func retainAccess(_ url: URL) {
-        if !scopes.contains(url), url.startAccessingSecurityScopedResource() { scopes.append(url) }
+
+    private func restoreFolderAccess(for folder: URL) {
+        var bookmarks = preferences.dictionary(forKey: "subtitleFolderBookmarks") as? [String: Data] ?? [:]
+        guard !bookmarks.isEmpty else { return }
+
+        var directory = folder
+        while true {
+            let key = directory.path
+            if let data = bookmarks[key] {
+                var stale = false
+                if let url = try? URL(resolvingBookmarkData: data, options: [.withSecurityScope],
+                                      bookmarkDataIsStale: &stale), retainAccess(url) {
+                    if stale, let updated = try? url.bookmarkData(
+                        options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+                        includingResourceValuesForKeys: nil, relativeTo: nil
+                    ) {
+                        bookmarks[key] = updated
+                        preferences.set(bookmarks, forKey: "subtitleFolderBookmarks")
+                    }
+                    return
+                }
+            }
+            guard key != "/" else { return }
+            directory = directory.deletingLastPathComponent()
+        }
     }
+
+    @discardableResult
+    private func retainAccess(_ url: URL) -> Bool {
+        if scopes.contains(url) { return true }
+        guard url.startAccessingSecurityScopedResource() else { return false }
+        scopes.append(url)
+        return true
+    }
+
     private func discover() {
         guard let video else { return }
         do {
