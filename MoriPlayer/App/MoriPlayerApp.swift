@@ -172,6 +172,7 @@ private final class SettingsWindowLevelView: NSView {
 }
 
 private struct PlayerCommands: Commands {
+    @ObservedObject private var updates = SoftwareUpdates.shared
     @AppStorage("appLanguage") private var appLanguage = "system"
     @ObservedObject var coordinator: PlayerWindowCoordinator
     @AppStorage("allowMultipleWindows") private var allowMultipleWindows = false
@@ -181,6 +182,14 @@ private struct PlayerCommands: Commands {
             Button(L("关于") + " " + AppBuildInfo.read().name) {
                 SettingsNavigation.shared.showAbout()
                 coordinator.openSettings()
+            }
+        }
+        CommandGroup(after: .appInfo) {
+            if updates.isConfigured {
+                Button(L("检查更新…"), action: updates.check)
+                    .disabled(!updates.canCheck)
+            } else {
+                Link(L("查看发布版本…"), destination: URL(string: "https://github.com/w8y56f/mori-player/releases/latest")!)
             }
         }
         CommandGroup(replacing: .appSettings) {

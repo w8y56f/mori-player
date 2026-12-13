@@ -10,8 +10,12 @@ import subprocess
 import tempfile
 from datetime import datetime, timezone
 
+import Appcast
+
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "w8y56f/mori-player"
+RELEASE_DERIVED_DATA = ROOT / ".build/ReleaseDerivedData"
+SPARKLE_TOOLS = RELEASE_DERIVED_DATA / "SourcePackages/artifacts/sparkle/Sparkle/bin"
 
 def run(*args, capture=True, cwd=ROOT):
     result = subprocess.run(args, cwd=cwd, check=True, text=True,
@@ -67,6 +71,17 @@ def create_dmg(app, destination, volume):
             "-format", "UDZO", "-ov", str(destination), capture=False)
     run("hdiutil", "verify", str(destination), capture=False)
 
+def sign_sparkle(app, identity):
+    framework = app / "Contents/Frameworks/Sparkle.framework"
+    version = framework / "Versions/Current"
+    flags = ("codesign", "--force", "--sign", identity, "--timestamp", "--options", "runtime")
+    for helper in ("XPCServices/Installer.xpc", "Autoupdate", "Updater.app"):
+        run(*flags, str(version / helper), capture=False)
+    run(*flags, "--preserve-metadata=entitlements", str(version / "XPCServices/Downloader.xpc"), capture=False)
+    run(*flags, str(framework), capture=False)
+    run(*flags, "--preserve-metadata=entitlements", str(app), capture=False)
+
+
 def package(args):
     state = require_ready()
     v = version()
@@ -81,6 +96,12 @@ def package(args):
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if existing.returncode == 0 and not args.replace_existing:
         raise SystemExit("This version already has a release. Do not overwrite it.")
+    command = ["xcodebuild", "-project", "MoriPlayer.xcodeproj", "-scheme", "MoriPlayer",
+               "-configuration", "Release", "-derivedDataPath", str(RELEASE_DERIVED_DATA)]
+    key = None
+    if args.identity:
+        run(*command, "-resolvePackageDependencies", capture=False)
+        key = Appcast.sparkle_key(run, SPARKLE_TOOLS)
     out = ROOT / ".build/releases" / tag
     if out.exists():
         if not args.replace_existing:
@@ -90,22 +111,30 @@ def package(args):
         out.rename(backup)
         print(f"Previous local package preserved at {backup}", flush=True)
     run("sh", "Scripts/PrepareDependencies.sh", capture=False)
-    command = ["xcodebuild", "-project", "MoriPlayer.xcodeproj", "-scheme", "MoriPlayer",
-               "-configuration", "Release", "-derivedDataPath", ".build/ReleaseDerivedData",
-               "ARCHS=arm64 x86_64", "ONLY_ACTIVE_ARCH=NO", "CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO"]
+    command += ["ARCHS=arm64 x86_64", "ONLY_ACTIVE_ARCH=NO", "CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO"]
     if args.identity:
         command += [f"CODE_SIGN_IDENTITY={args.identity}", f"DEVELOPMENT_TEAM={args.team}",
-                    "CODE_SIGN_STYLE=Manual", "OTHER_CODE_SIGN_FLAGS=--timestamp"]
+                    "CODE_SIGN_STYLE=Manual", "OTHER_CODE_SIGN_FLAGS=--timestamp",
+                    f"MORI_UPDATE_FEED_URL={Appcast.endpoint(REPOSITORY)}",
+                    f"MORI_UPDATE_PUBLIC_KEY={key}"]
     run(*command, "build", capture=False)
-    app = ROOT / ".build/ReleaseDerivedData/Build/Products/Release/Mori Player.app"
+    app = RELEASE_DERIVED_DATA / "Build/Products/Release/Mori Player.app"
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     if info["CFBundleIdentifier"] != "com.stone.mori-player":
         raise SystemExit("Release must use the production Bundle Identifier.")
     metadata = json.loads((app / "Contents/Resources/BuildMetadata.json").read_text())
     if info["CFBundleShortVersionString"] != v or metadata != {"commit": state["commit"][:7], "dirty": False}:
         raise SystemExit("Build version or clean Git metadata does not match the release source.")
+    build = info["CFBundleVersion"]
+    if not re.fullmatch(r"[1-9][0-9]*", build):
+        raise SystemExit("Sparkle requires an increasing integer build number.")
+    if key:
+        if info["SUPublicEDKey"] != key or info["SUFeedURL"] != Appcast.endpoint(REPOSITORY):
+            raise SystemExit("Packaged Sparkle settings do not match the release configuration.")
+        sign_sparkle(app, args.identity)
     run("codesign", "--verify", "--deep", "--strict", str(app), capture=False)
-    for binary in [app / "Contents/MacOS/Mori Player", app / "Contents/Frameworks/VLCKit.framework/VLCKit"]:
+    for binary in ("MacOS/Mori Player", "Frameworks/VLCKit.framework/VLCKit", "Frameworks/Sparkle.framework/Sparkle"):
+        binary = app / "Contents" / binary
         run("lipo", str(binary), "-verify_arch", "arm64", "x86_64")
     for resource in ["en.lproj/Localizable.strings", "zh-Hans.lproj/Localizable.strings", "VLCKit-LICENSE.txt"]:
         if not (app / "Contents/Resources" / resource).is_file():
@@ -124,11 +153,12 @@ def package(args):
     checksum = hashlib.sha256(dmg.read_bytes()).hexdigest()
     (out / "SHA256SUMS.txt").write_text(f"{checksum}  {dmg.name}\n")
     manifest = dict(version=v, tag=tag, commit=state["commit"], dmg=dmg.name,
-                    sha256=checksum, notarized=bool(args.identity), repository=REPOSITORY)
+                    sha256=checksum, notarized=bool(args.identity), repository=REPOSITORY,
+                    build=build, minimum_os=info["LSMinimumSystemVersion"], sparkle_key=key)
     (out / "release.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(json.dumps(manifest, indent=2))
 
-def publish(args):
+def publish(args, feed_only=False):
     state = require_ready()
     v = version()
     out = ROOT / ".build/releases" / ("v" + v)
@@ -139,16 +169,24 @@ def publish(args):
     digest = hashlib.sha256(dmg.read_bytes()).hexdigest()
     if digest != manifest["sha256"] or (out / "SHA256SUMS.txt").read_text() != f"{digest}  {dmg.name}\n":
         raise SystemExit("Release checksum verification failed.")
-    if not manifest["notarized"] and not args.allow_unnotarized:
-        raise SystemExit("Ad hoc package: explicitly pass --allow-unnotarized to publish.")
+    if not manifest["notarized"]:
+        if feed_only:
+            raise SystemExit("Ad hoc packages cannot enter the Sparkle update feed.")
+        if not args.allow_unnotarized:
+            raise SystemExit("Ad hoc package: explicitly pass --allow-unnotarized to publish.")
     if manifest["notarized"]:
         run("xcrun", "stapler", "validate", str(dmg), capture=False)
         run("codesign", "--verify", "--strict", str(dmg), capture=False)
+    if feed_only:
+        Appcast.publish_feed(run, git, REPOSITORY, SPARKLE_TOOLS, manifest, dmg)
+        return
     notes = args.notes.resolve()
     if not notes.is_file() or not notes.read_text().strip():
         raise SystemExit("Provide a nonempty bilingual release notes file.")
     if not manifest["notarized"] and "not notarized" not in notes.read_text().lower():
         raise SystemExit("Unnotarized release notes must state 'not notarized'.")
+    if manifest["notarized"]:
+        Appcast.check_release_build(run, REPOSITORY, SPARKLE_TOOLS, manifest)
     tag = manifest["tag"]
     remote_tag = git("ls-remote", "origin", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}")
     if remote_tag:
@@ -160,6 +198,8 @@ def publish(args):
                "--notes-file", str(notes), "--latest"]
     run(*command, capture=False)
     run("gh", "release", "view", tag, "--repo", REPOSITORY, "--json", "url,tagName,isPrerelease,assets", capture=False)
+    if manifest["notarized"]:
+        Appcast.publish_feed(run, git, REPOSITORY, SPARKLE_TOOLS, manifest, dmg)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -171,10 +211,11 @@ if __name__ == "__main__":
     pack.add_argument("--identity")
     pack.add_argument("--team")
     pack.add_argument("--notary-profile")
+    sub.add_parser("publish-feed", help="Retry appcast publication for a previously uploaded release")
     pub = sub.add_parser("publish")
     pub.add_argument("--notes", type=Path, required=True)
     pub.add_argument("--allow-unnotarized", action="store_true")
     args = parser.parse_args()
     if args.action == "status": print(json.dumps(status(), ensure_ascii=False, indent=2))
     elif args.action == "package": package(args)
-    else: publish(args)
+    else: publish(args, feed_only=args.action == "publish-feed")

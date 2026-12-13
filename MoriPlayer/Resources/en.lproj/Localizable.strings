@@ -160,3 +160,8 @@
 "无法打开此历史文件，请确认文件仍可访问。" = "Could not open this file. Make sure it is still accessible.";
 "取消" = "Cancel";
 "忽略字幕文件夹提示" = "Dismiss subtitle folder access prompt";
+
+"检查更新…" = "Check for Updates…";
+"查看发布版本…" = "View Releases…";
+"软件更新" = "Software Updates";
+"自动检查更新" = "Automatically check for updates";

@@ -54,7 +54,11 @@ python3 Scripts/Release.py package \
 
 Do not store certificates, passwords or tokens in the repository. Signing/notarization
 failure stops publication; do not silently fall back to ad hoc. The helper signs and
-notarizes the DMG and staples the accepted ticket.
+notarizes the DMG and staples the accepted ticket. A notarized build also reads
+the public key for the `mori-player-release` Sparkle Keychain account. Initialize
+the key and the GitHub `updates` branch using the README's in-app update setup.
+For every stable update, increment `CURRENT_PROJECT_VERSION` along with the
+release version so Sparkle can detect it.
 
 ## Publish and verify
 
@@ -84,7 +88,11 @@ creating a GitHub Release at the exact commit and uploading DMG + SHA256SUMS.txt
 After creation, verify GitHub’s latest release points to this tag, the remote tag
 resolves to the source commit, and the release has both
 attachments with expected sizes; download the DMG to an ignored verification directory
-and compare its SHA-256. On partial upload/failure, inspect the existing release before
+and compare its SHA-256. For notarized packages, the helper also verifies the
+remote DMG before publishing the signed `updates/appcast.xml`. If the assets
+were published but the feed step failed, inspect the existing release and retry
+with `python3 Scripts/Release.py publish-feed`. Ad hoc releases skip the feed.
+On partial upload/failure, inspect the existing release before
 retrying. Do not delete/recreate an existing release or use upload clobber implicitly.
 
 Report the release URL, tag/commit, signing/notarization state and checks performed.
@@ -97,6 +105,9 @@ After checking the new DMG, upload the two assets with `gh release upload --clob
 update `refs/tags/vVERSION` through the GitHub Git refs API to the exact new commit,
 and update the existing release's bilingual notes with `gh release edit`.
 This path is only for explicit replacement authorization, never the default retry path.
+If the release is already in the Sparkle feed, do not clobber its DMG asset.
+Publish a new version and build number so existing clients can verify the archive
+and users who already installed the previous build can upgrade.
 Verify the remote tag and redownloaded checksum just as for a new release. Include any
 Bundle Identifier change and its settings/history implications in the notes.
 
